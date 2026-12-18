@@ -17,14 +17,23 @@ const scripts = (JSON.parse(read('package.json')) as { scripts: Record<string, s
 describe('the pre-push gate', () => {
   const lines = read('.husky/pre-push').trim().split('\n');
 
-  it('judges the messages, scans the history for secrets, audits, validates, then smoke-tests the build', () => {
+  it('judges the messages and identity, scans the history for secrets, audits, validates, then smoke-tests the build', () => {
     expect(lines).toEqual([
       'sh scripts/commit-lint-range.sh',
+      'sh scripts/check-commit-identity.sh',
       'sh scripts/secret-scan.sh history',
       'npm run audit',
       'npm run validate',
       'npm run smoke',
     ]);
+  });
+
+  it('enforces the same secret scan and identity gates in CI', () => {
+    const ci = read('.github/workflows/ci.yml');
+    expect(ci).toContain('name: Secret scan');
+    expect(ci).toContain('name: Commit identity');
+    expect(ci).toContain('run: sh scripts/secret-scan.sh history');
+    expect(ci).toContain('sh scripts/check-commit-identity.sh');
   });
 
   it('only calls scripts that exist', () => {

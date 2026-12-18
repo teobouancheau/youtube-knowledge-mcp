@@ -1,4 +1,5 @@
 sh scripts/commit-lint-range.sh
+sh scripts/check-commit-identity.sh
 sh scripts/secret-scan.sh history
 npm run audit
 npm run validate

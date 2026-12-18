@@ -1,0 +1,28 @@
+name: Install gitleaks
+description: Install a pinned gitleaks release, verified against its published checksums.
+
+inputs:
+  version:
+    description: gitleaks release tag to install.
+    required: false
+    default: v8.30.1
+
+runs:
+  using: composite
+  steps:
+    - name: Download and verify gitleaks
+      shell: bash
+      env:
+        GH_TOKEN: ${{ github.token }}
+        GITLEAKS_VERSION: ${{ inputs.version }}
+      run: |
+        set -eu
+        dir="$RUNNER_TEMP/gitleaks"
+        mkdir -p "$dir"
+        gh release download "$GITLEAKS_VERSION" --repo gitleaks/gitleaks \
+          --pattern '*_linux_x64.tar.gz' --pattern '*_checksums.txt' --dir "$dir"
+        cd "$dir"
+        sha256sum --ignore-missing --check ./*_checksums.txt
+        tar -xzf ./*_linux_x64.tar.gz gitleaks
+        sudo install -m 0755 gitleaks /usr/local/bin/gitleaks
+        gitleaks version

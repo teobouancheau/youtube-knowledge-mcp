@@ -31,9 +31,21 @@ skipping it. The rules are gitleaks' defaults in full; `.gitleaks.toml` only ext
 The commit-msg hook runs [commitlint](https://commitlint.js.org/) on every message (see
 [Commit convention](#commit-convention)).
 
+The owner's commits use the GitHub noreply identity:
+
+```bash
+git config user.name "Teo Bouancheau"
+git config user.email "116342837+teobouancheau@users.noreply.github.com"
+```
+
+CI runs the same secret scans on every push and pull request in the `Secret scan` job, and
+the `Commit identity` job checks that the owner's commits carry that same noreply address.
+
 The pre-push hook runs, in order: commitlint over every commit the push adds to `origin/main`
 (it fails, asking for `git fetch origin`, when that base is unknown, rather than skipping),
-the secret scan over the whole history, `npm run audit`
+the commit-identity guard (the repository owner's commits must carry the GitHub noreply
+address `116342837+teobouancheau@users.noreply.github.com`; bots and external contributors keep
+their own identities), the secret scan over the whole history, `npm run audit`
 (dependencies with a known vulnerability of moderate severity or worse fail it, as they do in
 CI), `npm run validate` (types, lint, formatting, tests with coverage, secrets in the tree) and
 `npm run smoke` (builds the server and checks it starts and lists its tools). A push waits for
