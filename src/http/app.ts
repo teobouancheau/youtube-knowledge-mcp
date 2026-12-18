@@ -108,6 +108,17 @@ export function buildApp(config: HttpConfig, deps: AppDependencies): Express {
   // then required by assertSafeToStart).
   if (config.allowedHosts.length > 0) app.use(hostHeaderValidation(config.allowedHosts));
   else if (isLoopback(config.bindHost)) app.use(localhostHostValidation());
+  if (config.allowedOrigins.length > 0) {
+    const allowedOrigins = config.allowedOrigins;
+    app.use('/mcp', (req: Request, res: Response, next: NextFunction) => {
+      const origin = req.headers.origin;
+      if (origin !== undefined && !allowedOrigins.includes(origin)) {
+        jsonRpcError(res, 403, -32000, `Invalid Origin header: ${origin}`);
+        return;
+      }
+      next();
+    });
+  }
 
   app.post('/mcp', async (req: Request, res: Response) => {
     if (!authorize(req, res)) return;
@@ -144,12 +155,6 @@ export function buildApp(config: HttpConfig, deps: AppDependencies): Express {
 
     const transport = new StreamableHTTPServerTransport({
       sessionIdGenerator: () => randomUUID(),
-      // Hosts are checked by the port-agnostic middleware above on every
-      // route; the transport's own check would compare the whole Host header,
-      // port included, and reject every deployment on a non-default port.
-      ...(config.allowedOrigins.length > 0
-        ? { enableDnsRebindingProtection: true, allowedOrigins: config.allowedOrigins }
-        : {}),
       onsessioninitialized: (id: string) => {
         sessions.commit(id, transport);
       },

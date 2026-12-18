@@ -263,6 +263,17 @@ describe('HTTP endpoints', () => {
     expect(withPort.status).not.toBe(400);
   });
 
+  it('enforces the Origin allowlist on the MCP route only', async () => {
+    const { base } = await boot({ allowedOrigins: ['https://app.example'] });
+
+    expect((await post(base, initialize, { Origin: 'https://evil.example' })).status).toBe(403);
+    expect((await post(base, initialize, { Origin: 'https://app.example' })).status).not.toBe(403);
+    expect((await post(base, initialize)).status).not.toBe(403);
+    expect([200, 503]).toContain(
+      (await fetch(`${base}/health`, { headers: { Origin: 'https://evil.example' } })).status
+    );
+  });
+
   it('serves health without a token, since probes cannot carry one', async () => {
     const { base } = await boot({ authToken: 'secret' });
 

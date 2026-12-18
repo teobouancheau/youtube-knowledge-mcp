@@ -20,7 +20,7 @@ export const videoInfoRowSchema = z.object({
   description: z.string().nullish(),
   // Kept loose on purpose: a tag list is read for the strings it holds, and a
   // video whose tags field is odd should still be readable.
-  tags: z.unknown(),
+  tags: z.unknown().optional(),
   thumbnail: z.string().nullish(),
   view_count: z.number().nullish(),
   like_count: z.number().nullish(),
@@ -147,7 +147,7 @@ export const channelMetaSchema = z.object({
   tags: z.array(z.string()).nullish(),
   description: z.string().nullish(),
   /** Checked by `selectChannelImages`, which tolerates any shape. */
-  thumbnails: z.unknown(),
+  thumbnails: z.unknown().optional(),
 });
 
 export const playlistMetaSchema = z.object({

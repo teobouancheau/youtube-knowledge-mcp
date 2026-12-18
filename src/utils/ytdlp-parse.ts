@@ -19,11 +19,7 @@ function outOfDate(what: string, detail: string, cause?: unknown): YouTubeError 
  * it only checked for an object, so a field of the wrong type still reached
  * the code that read it.
  */
-export function parseYtDlpJson<T>(
-  stdout: string,
-  schema: z.ZodType<T, z.ZodTypeDef, unknown>,
-  what: string
-): T {
+export function parseYtDlpJson<T>(stdout: string, schema: z.ZodType<T>, what: string): T {
   let parsed: unknown;
   try {
     parsed = JSON.parse(stdout);
@@ -37,10 +33,7 @@ export function parseYtDlpJson<T>(
 }
 
 /** Parse newline-delimited JSON, skipping rows that do not parse or do not match. */
-export function parseYtDlpJsonLines<T>(
-  stdout: string,
-  schema: z.ZodType<T, z.ZodTypeDef, unknown>
-): T[] {
+export function parseYtDlpJsonLines<T>(stdout: string, schema: z.ZodType<T>): T[] {
   const results: T[] = [];
 
   for (const line of stdout.trim().split('\n')) {

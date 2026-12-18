@@ -19,8 +19,8 @@ import { z } from 'zod';
  * single corrupt entry should cost that one entry, not the whole document.
  */
 export function recordOfValid<T>(
-  schema: z.ZodType<T, z.ZodTypeDef, unknown>
-): z.ZodType<Record<string, T>, z.ZodTypeDef, Record<string, unknown>> {
+  schema: z.ZodType<T>
+): z.ZodType<Record<string, T>, Record<string, unknown>> {
   return z.record(z.string(), z.unknown()).transform((entries) => {
     const valid: Record<string, T> = {};
     for (const [key, value] of Object.entries(entries)) {

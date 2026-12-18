@@ -29,8 +29,8 @@ export interface StoreHealth {
   error?: string;
 }
 
-const quickCheckSchema = z.object({ quick_check: z.string() }).passthrough();
-const stateCountSchema = z.object({ state: z.string(), n: z.number() }).passthrough();
+const quickCheckSchema = z.looseObject({ quick_check: z.string() });
+const stateCountSchema = z.looseObject({ state: z.string(), n: z.number() });
 
 async function sizeOf(path: string): Promise<number> {
   try {

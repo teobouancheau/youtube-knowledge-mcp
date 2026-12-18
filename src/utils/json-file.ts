@@ -85,10 +85,7 @@ export async function writeJsonAtomic(
  * Callers decide what a missing document means — an empty library, a brain that
  * has not been built — which is information this function does not have.
  */
-export async function readJsonFile<T>(
-  path: string,
-  schema: z.ZodType<T, z.ZodTypeDef, unknown>
-): Promise<T | undefined> {
+export async function readJsonFile<T>(path: string, schema: z.ZodType<T>): Promise<T | undefined> {
   if (!existsSync(path)) return undefined;
 
   try {

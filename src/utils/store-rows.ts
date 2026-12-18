@@ -35,7 +35,7 @@ function describe(error: z.ZodError): string {
  * `recordOfValid`, which drops a bad entry because there the bad entry came
  * from YouTube.
  */
-function parseAll<T extends z.ZodTypeAny>(schema: T, rows: unknown[]): z.output<T>[] {
+function parseAll<T extends z.ZodType>(schema: T, rows: unknown[]): z.output<T>[] {
   const parsed = z.array(schema).safeParse(rows);
   if (parsed.success) return parsed.data;
 
@@ -48,7 +48,7 @@ function parseAll<T extends z.ZodTypeAny>(schema: T, rows: unknown[]): z.output<
   );
 }
 
-export function queryRows<T extends z.ZodTypeAny>(
+export function queryRows<T extends z.ZodType>(
   statement: StatementSync,
   schema: T,
   ...params: readonly (string | number | null)[]
@@ -57,7 +57,7 @@ export function queryRows<T extends z.ZodTypeAny>(
 }
 
 /** The single-row form. Returns undefined when the statement matched nothing. */
-export function queryRow<T extends z.ZodTypeAny>(
+export function queryRow<T extends z.ZodType>(
   statement: StatementSync,
   schema: T,
   ...params: readonly (string | number | null)[]
@@ -76,7 +76,7 @@ export function countRows(
   statement: StatementSync,
   ...params: readonly (string | number | null)[]
 ): number {
-  const row = queryRow(statement, z.object({}).passthrough(), ...params);
+  const row = queryRow(statement, z.looseObject({}), ...params);
   if (row === undefined) return 0;
 
   const first = Object.values(row)[0];

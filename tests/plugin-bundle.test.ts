@@ -15,7 +15,7 @@ import { probeImage } from '../src/utils/image-dimensions.js';
 const ROOT = new URL('../', import.meta.url);
 const PLUGIN = new URL('plugin/', ROOT);
 
-const httpsUrl = z.string().url().startsWith('https://');
+const httpsUrl = z.url().startsWith('https://');
 
 const PLUGIN_ROOT_VARIABLE = '$' + '{CLAUDE_PLUGIN_ROOT}';
 const EXACT_VERSION = /^\d+\.\d+\.\d+$/;
