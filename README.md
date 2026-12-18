@@ -5,7 +5,7 @@
 [![Node.js](https://img.shields.io/badge/Node.js-22.13%2B-green.svg)](https://nodejs.org/)
 [![GitHub stars](https://img.shields.io/github/stars/teobouancheau/youtube-knowledge-mcp?style=social)](https://github.com/teobouancheau/youtube-knowledge-mcp)
 
-A Model Context Protocol (MCP) server that gives AI assistants the ability to search, analyze, and extract knowledge from YouTube videos. Works with Claude Desktop, Claude Code, Claude.ai, Cursor and any MCP-compatible client.
+A Model Context Protocol (MCP) server that gives AI assistants the ability to search, analyze, and extract knowledge from YouTube videos. Works with Claude Desktop, Claude Code, Claude.ai, Cursor, Codex, Windsurf, Cline, OpenCode and any MCP-compatible client.
 
 Supports both **local** (stdio) and **remote** (Streamable HTTP) transports.
 
@@ -93,6 +93,12 @@ outdated yt-dlp is the most common cause of unexplained failures, since YouTube
 changes frequently; `yt-dlp -U` fixes most of them.
 
 ## Installation
+
+### Via the Claude Code plugin
+
+The [`plugin/`](plugin/) folder is a Claude plugin bundle for Anthropic's plugin directory.
+It ships a pinned install of this package and starts the server with `node` over stdio. See
+[`plugin/README.md`](plugin/README.md) for what it runs and stores.
 
 ### Via npm (Recommended)
 
@@ -530,6 +536,8 @@ Content is stored in `~/.youtube-knowledge/`:
 ├── clips/                # Extracted clips
 ├── frames/               # Captured stills
 ├── subtitles/            # Exported SRT / VTT / TXT
+├── store/                # Harvested catalogue, comments and coverage receipts
+│   └── knowledge.db      # SQLite store (plus -wal / -shm sidecars)
 ├── index.json            # Library index
 └── search-index.json     # Full-text search index
 ```
