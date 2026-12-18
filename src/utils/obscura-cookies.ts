@@ -1,6 +1,6 @@
 import { dirname } from 'node:path';
 import { dataDir, ensurePrivateDir } from './paths.js';
-import { writeFileAtomic } from './json-file.js';
+import { PRIVATE_FILE_MODE, writeFileAtomic } from './json-file.js';
 
 /**
  * Turning Obscura's browser cookies into a yt-dlp cookie jar.
@@ -90,6 +90,6 @@ export async function writeObscuraCookieJar(cookies: readonly BrowserCookie[]): 
 
   const path = obscuraCookieJarPath();
   await ensurePrivateDir(dirname(path));
-  await writeFileAtomic(path, toNetscapeCookieJar(filtered), { mode: 0o600 });
+  await writeFileAtomic(path, toNetscapeCookieJar(filtered), { mode: PRIVATE_FILE_MODE });
   return path;
 }

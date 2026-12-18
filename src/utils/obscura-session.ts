@@ -27,6 +27,7 @@ import { probeObscura, readObscuraConfig } from './obscura-probe.js';
 export const OBSCURA_SESSION_TTL_MS = 6 * 60 * 60_000;
 const STARTUP_TIMEOUT_MS = 15_000;
 const POLL_MS = 150;
+const CONNECT_TIMEOUT_MS = 500;
 const CDP_CALL_TIMEOUT_MS = 15_000;
 const STOP_GRACE_MS = 1_500;
 const YOUTUBE_HOME = 'https://www.youtube.com/';
@@ -279,7 +280,7 @@ export async function captureYouTubeCookies(options: {
     const deadline = Date.now() + timeoutMs;
     for (;;) {
       try {
-        const attemptTimeout = Math.max(1, Math.min(500, deadline - Date.now()));
+        const attemptTimeout = Math.max(1, Math.min(CONNECT_TIMEOUT_MS, deadline - Date.now()));
         cdp = await connectCdp(`ws://127.0.0.1:${String(port)}/devtools/browser`, attemptTimeout);
         break;
       } catch (error) {

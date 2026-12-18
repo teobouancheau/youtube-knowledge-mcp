@@ -7,11 +7,14 @@ import { resolveOutputDir } from './validate.js';
 import { log } from './context.js';
 import { dataDir } from './paths.js';
 import { extractVideoId, watchUrl } from './youtube-url.js';
-import { cachedYtDlpEnv } from './ytdlp-env.js';
+import { cachedYtDlpEnv, DEFAULT_CONCURRENT_FRAGMENTS } from './ytdlp-env.js';
 
 /** Format listing and whole-video downloads. */
 
 const DOWNLOADS_DIR = dataDir('downloads');
+const DOWNLOAD_RETRIES = 10;
+const FRAGMENT_RETRIES = 10;
+const FILE_ACCESS_RETRIES = 3;
 
 export interface VideoFormat {
   formatId: string;
@@ -95,7 +98,7 @@ export async function downloadVideo(
   // The id in the template keeps two same-titled videos from overwriting each
   // other's file.
   const outputTemplate = join(targetDir, '%(title)s [%(id)s].%(ext)s');
-  const fragments = cachedYtDlpEnv().concurrentFragments ?? 4;
+  const fragments = cachedYtDlpEnv().concurrentFragments ?? DEFAULT_CONCURRENT_FRAGMENTS;
 
   // A quality preset always wins over formatId; that is what the tool schema
   // promises, and the two are resolved in exactly one place.
@@ -112,11 +115,11 @@ export async function downloadVideo(
     '--concurrent-fragments',
     String(fragments),
     '--retries',
-    '10',
+    String(DOWNLOAD_RETRIES),
     '--fragment-retries',
-    '10',
+    String(FRAGMENT_RETRIES),
     '--file-access-retries',
-    '3',
+    String(FILE_ACCESS_RETRIES),
     '-o',
     outputTemplate,
     '--no-playlist',

@@ -17,6 +17,7 @@ import {
   saveVideoDetail,
 } from '../../src/utils/video-detail-store.js';
 import { MAX_DETAIL_JSON_BYTES, type videoStatsRowSchema } from '../../src/utils/video-stats.js';
+import { FALLBACK_DETAIL_TITLE_CHARS } from '../../src/utils/video-stats-storage.js';
 import type { z } from 'zod';
 
 type Row = z.infer<typeof videoStatsRowSchema>;
@@ -137,7 +138,7 @@ describe('saveVideoDetail', () => {
 
     expect(JSON.parse(String(stored(store, 'v1').detail_json))).toEqual({
       id: 'v1',
-      title: 'x'.repeat(200),
+      title: 'x'.repeat(FALLBACK_DETAIL_TITLE_CHARS),
       detail_truncated: true,
     });
   });

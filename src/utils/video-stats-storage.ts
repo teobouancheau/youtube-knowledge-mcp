@@ -23,6 +23,9 @@ export const STRIPPED_KEYS = [
 
 export const CATALOG_DESCRIPTION_PREVIEW_CHARS = 500;
 
+/** Title kept in a detail record that must be trimmed to the last resort. */
+export const FALLBACK_DETAIL_TITLE_CHARS = 200;
+
 /** Drops the bulk keys, so what is stored is the record rather than its attachments. */
 export function stripForStorage(raw: Record<string, unknown>): Record<string, unknown> {
   const kept: Record<string, unknown> = {};

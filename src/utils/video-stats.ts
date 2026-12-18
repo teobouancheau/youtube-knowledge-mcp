@@ -7,6 +7,7 @@ import { videoStatsRowSchema, type MusicCredits, type VideoFormat } from './vide
 export { videoStatsRowSchema } from './video-stats-schema.js';
 export {
   CATALOG_DESCRIPTION_PREVIEW_CHARS,
+  FALLBACK_DETAIL_TITLE_CHARS,
   MAX_DETAIL_JSON_BYTES,
   STRIPPED_KEYS,
   stripForStorage,

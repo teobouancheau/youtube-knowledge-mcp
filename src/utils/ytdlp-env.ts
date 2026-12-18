@@ -13,6 +13,10 @@ import { assertInsideHome } from './validate.js';
  * ever appear in a log line, a tool result or an error message.
  */
 
+export const DEFAULT_CONCURRENT_FRAGMENTS = 4;
+export const MIN_CONCURRENT_FRAGMENTS = 1;
+export const MAX_CONCURRENT_FRAGMENTS = 32;
+
 export const COOKIE_BROWSERS = [
   'brave',
   'chrome',
@@ -105,8 +109,14 @@ function readConcurrentFragments(env: NodeJS.ProcessEnv): number | undefined {
   if (raw === undefined) return undefined;
 
   const fragments = Number(raw);
-  if (!Number.isInteger(fragments) || fragments < 1 || fragments > 32) {
-    throw new Error('YOUTUBE_MCP_CONCURRENT_FRAGMENTS must be an integer between 1 and 32.');
+  if (
+    !Number.isInteger(fragments) ||
+    fragments < MIN_CONCURRENT_FRAGMENTS ||
+    fragments > MAX_CONCURRENT_FRAGMENTS
+  ) {
+    throw new Error(
+      `YOUTUBE_MCP_CONCURRENT_FRAGMENTS must be an integer between ${String(MIN_CONCURRENT_FRAGMENTS)} and ${String(MAX_CONCURRENT_FRAGMENTS)}.`
+    );
   }
   return fragments;
 }
