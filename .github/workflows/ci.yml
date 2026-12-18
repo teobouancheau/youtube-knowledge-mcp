@@ -24,7 +24,7 @@ jobs:
         # >=22.22.1, so 22.13 cannot install the dev toolchain at all. The
         # runtime floor stays 22.13 (where node:sqlite is unflagged) — this
         # is the lowest Node the test suite can actually be run on.
-        node: ['22.22', 22, 24]
+        node: ['22.22', 22, 24, 26]
     steps:
       - uses: actions/checkout@v7
 

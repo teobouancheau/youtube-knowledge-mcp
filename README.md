@@ -647,7 +647,7 @@ npm run start:http # Run server (HTTP)
 npm run validate   # Typecheck + lint + format check + test
 ```
 
-CI runs the same gate on Node 22.22, 22 and 24 for every push and pull request,
+CI runs the same gate on Node 22.22, 22, 24 and 26 for every push and pull request,
 then boots the built server as a real MCP client to verify the manifest.
 
 ## Contributing
