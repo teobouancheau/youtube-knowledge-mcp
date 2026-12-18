@@ -11,6 +11,8 @@ import { envEnum, envString } from './env.js';
  * is auto, it can warm a YouTube session on a bot check.
  */
 
+const PROBE_TIMEOUT_MS = 10_000;
+
 export const OBSCURA_MODES = ['auto', 'off'] as const;
 export type ObscuraMode = (typeof OBSCURA_MODES)[number];
 
@@ -95,7 +97,7 @@ export async function probeObscura(options: { force?: boolean } = {}): Promise<O
   let failed: boolean;
   let output = '';
   try {
-    const result = await execa(binary, ['--version'], { timeout: 10_000, reject: false });
+    const result = await execa(binary, ['--version'], { timeout: PROBE_TIMEOUT_MS, reject: false });
     failed = result.failed;
     output = `${result.stdout}\n${result.stderr}`.trim();
   } catch {

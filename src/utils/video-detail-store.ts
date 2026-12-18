@@ -1,7 +1,12 @@
 import type { DatabaseSync } from 'node:sqlite';
 import { z } from 'zod';
 import { queryRow, queryRows } from './store-rows.js';
-import { MAX_DETAIL_JSON_BYTES, stripForStorage, type videoStatsRowSchema } from './video-stats.js';
+import {
+  FALLBACK_DETAIL_TITLE_CHARS,
+  MAX_DETAIL_JSON_BYTES,
+  stripForStorage,
+  type videoStatsRowSchema,
+} from './video-stats.js';
 
 /**
  * Keeping what a full read of a video said, on the catalogue row that names it.
@@ -44,7 +49,8 @@ function recordJson(row: StatsRow): string {
     json = JSON.stringify(trimmed);
     if (Buffer.byteLength(json) <= MAX_DETAIL_JSON_BYTES) return json;
   }
-  const title = typeof row.title === 'string' ? row.title.slice(0, 200) : null;
+  const title =
+    typeof row.title === 'string' ? row.title.slice(0, FALLBACK_DETAIL_TITLE_CHARS) : null;
   return JSON.stringify({ id: row.id, title, detail_truncated: true });
 }
 

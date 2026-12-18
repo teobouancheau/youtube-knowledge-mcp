@@ -163,9 +163,15 @@ export async function getComments(
   };
 }
 
+const COMMENTS_PER_BUDGET_UNIT = 1_000;
+const COMMENT_BUDGET_UNIT_MS = 60_000;
+
 /** The time budget for a comment read scales with the cap that was asked for. */
 export function commentsTimeoutMs(limit: number): number {
-  return TIMEOUTS.comments + Math.ceil(Math.max(0, limit - 100) / 1000) * 60_000;
+  return (
+    TIMEOUTS.comments +
+    Math.ceil(Math.max(0, limit) / COMMENTS_PER_BUDGET_UNIT) * COMMENT_BUDGET_UNIT_MS
+  );
 }
 
 function youtubeCommentArgs(options: {
