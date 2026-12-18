@@ -4,6 +4,7 @@ import { z } from 'zod';
 import { dataDir, ensurePrivateDir } from './paths.js';
 import { readJsonFile, writeJsonAtomic } from './json-file.js';
 import { envInt } from './env.js';
+import { singleFlight } from './single-flight.js';
 import { assertVideoId } from './validate.js';
 import { extractVideoId } from './youtube-url.js';
 import {
@@ -70,22 +71,19 @@ export interface StatsResult {
   cached: boolean;
 }
 
-/**
- * A video's stats, from disk when a fresh copy is there.
- *
- * A cache write that fails is not allowed to fail the read: the caller already
- * has the answer, and a full disk should cost speed, not correctness.
- */
-export async function readVideoStats(
-  urlOrId: string,
-  options: { refresh?: boolean } = {},
-  now = Date.now()
-): Promise<StatsResult> {
-  // The id comes from the URL, not from a fetch: checking the cache after
-  // fetching would be no cache at all.
-  const videoId = extractVideoId(urlOrId);
+export interface ReadVideoStatsOptions {
+  refresh?: boolean;
+  /** Let yt-dlp return a refused video as a row with `availability` filled. */
+  tolerateRefusal?: boolean;
+}
 
-  if (options.refresh !== true) {
+const statsFlight = singleFlight<string, StatsResult>(async (key) => {
+  const [videoId = '', flags = '', nowText = ''] = key.split('|');
+  const refresh = flags.includes('r');
+  const tolerateRefusal = flags.includes('t');
+  const now = Number(nowText);
+
+  if (!refresh) {
     const path = cachePath(videoId);
     if (existsSync(path)) {
       const parsed = await readJsonFile(path, cachedStatsSchema);
@@ -95,7 +93,7 @@ export async function readVideoStats(
     }
   }
 
-  const row = await fetchVideoStatsRow(urlOrId);
+  const row = await fetchVideoStatsRow(videoId, { tolerateRefusal });
 
   await ensurePrivateDir(shardDir(videoId));
   await writeJsonAtomic(cachePath(videoId), {
@@ -105,4 +103,23 @@ export async function readVideoStats(
   }).catch(() => undefined);
 
   return { stats: toVideoStats(row), cached: false };
+});
+
+/**
+ * A video's stats, from disk when a fresh copy is there.
+ *
+ * A cache write that fails is not allowed to fail the read: the caller already
+ * has the answer, and a full disk should cost speed, not correctness.
+ * Concurrent callers for the same video share one fetch.
+ */
+export async function readVideoStats(
+  urlOrId: string,
+  options: ReadVideoStatsOptions = {},
+  now = Date.now()
+): Promise<StatsResult> {
+  // The id comes from the URL, not from a fetch: checking the cache after
+  // fetching would be no cache at all.
+  const videoId = extractVideoId(urlOrId);
+  const flags = `${options.refresh === true ? 'r' : ''}${options.tolerateRefusal === true ? 't' : ''}`;
+  return statsFlight.run(`${videoId}|${flags}|${String(now)}`);
 }

@@ -1,10 +1,12 @@
 import { execa } from 'execa';
 import { createInterface } from 'node:readline';
 import { currentContext } from './context.js';
+import { sleep } from './sleep.js';
 import { acquireSlot, releaseSlot } from './ytdlp-limiter.js';
-import { readYtDlpEnv } from './ytdlp-env.js';
+import { onFailure, onSuccess, policyFor } from './ytdlp-pacer.js';
 import { YouTubeError } from './errors.js';
-import { SOCKET_TIMEOUT_S } from './ytdlp.js';
+import { buildYtDlpArgv, translateExecaFailure, waitBeforeAttempt } from './ytdlp.js';
+import { refreshObscuraSession } from './obscura-session.js';
 
 /**
  * Running yt-dlp and reading its output a line at a time.
@@ -24,12 +26,16 @@ export interface StreamOptions {
   target: string;
   /** Called per line, in order. A throw here aborts the walk. */
   onLine: (line: string) => void;
+  /** Retry transient failures before any line was delivered. */
+  retry?: boolean;
 }
 
 export interface StreamResult {
   lines: number;
   /** False when the walk was cut short, so the caller knows not to claim completeness. */
   completed: boolean;
+  /** The typed cause when the walk was cut short. */
+  error?: YouTubeError;
 }
 
 /**
@@ -37,53 +43,69 @@ export interface StreamResult {
  *
  * A failure part-way through is not thrown away: the caller keeps every line
  * delivered so far and is told the walk did not complete, which is the whole
- * point of streaming rather than buffering.
+ * point of streaming rather than buffering. It shares the limiter, pacer and
+ * cancellation semantics of `runYtDlp`; once a line is out it cannot be replayed
+ * without duplicating entries, so only failures before the first line retry.
  */
 export async function runYtDlpLines(args: string[], options: StreamOptions): Promise<StreamResult> {
-  const { timeoutMs = 0, target, onLine } = options;
+  const { timeoutMs = 0, target, onLine, retry = true, label = 'yt-dlp' } = options;
   const { signal } = currentContext();
-
-  if (signal?.aborted === true) {
-    throw new YouTubeError('CANCELLED', 'The request was cancelled.');
-  }
-
-  await acquireSlot(signal);
   let lines = 0;
+  let struck = false;
+  let refreshedSession = false;
 
-  try {
-    const argv = [
-      '--socket-timeout',
-      SOCKET_TIMEOUT_S,
-      ...readYtDlpEnv().args,
-      ...args,
-      '--',
-      target,
-    ];
-
-    const child = execa('yt-dlp', argv, {
-      timeout: timeoutMs > 0 ? timeoutMs : undefined,
-      cancelSignal: signal,
-      buffer: false,
-      stdout: 'pipe',
-    });
-
-    // `stdout: 'pipe'` with `buffer: false` guarantees a stream here, so there
-    // is nothing to guard against.
-    const reader = createInterface({ input: child.stdout, crlfDelay: Infinity });
-    for await (const line of reader) {
-      if (line.trim() === '') continue;
-      onLine(line);
-      lines += 1;
+  for (let attempt = 1; ; attempt++) {
+    if (signal?.aborted === true) {
+      throw new YouTubeError('CANCELLED', 'The request was cancelled.');
     }
 
-    await child;
-    return { lines, completed: true };
-  } catch (error) {
-    // Everything delivered so far is already the caller's. Reporting how far
-    // it got matters more than the reason, which the caller can classify.
-    if (error instanceof YouTubeError) throw error;
-    return { lines, completed: false };
-  } finally {
-    releaseSlot();
+    await waitBeforeAttempt(attempt, label, signal);
+    const linesBefore = lines;
+    let retryDelayMs: number | undefined;
+
+    await acquireSlot(signal);
+    try {
+      const child = execa('yt-dlp', buildYtDlpArgv(args, target), {
+        timeout: timeoutMs > 0 ? timeoutMs : undefined,
+        cancelSignal: signal,
+        buffer: false,
+        stdout: 'pipe',
+      });
+
+      // `stdout: 'pipe'` with `buffer: false` guarantees a stream here, so there
+      // is nothing to guard against.
+      const reader = createInterface({ input: child.stdout, crlfDelay: Infinity });
+      for await (const line of reader) {
+        if (line.trim() === '') continue;
+        onLine(line);
+        lines += 1;
+      }
+
+      await child;
+      onSuccess();
+      return { lines, completed: true };
+    } catch (error) {
+      const failure = translateExecaFailure(error, timeoutMs);
+      if (failure.code === 'BOT_CHECK' && retry && !refreshedSession && lines === linesBefore) {
+        const refreshed = await refreshObscuraSession();
+        if (refreshed) {
+          refreshedSession = true;
+          continue;
+        }
+      }
+      const decision = onFailure(failure.code, attempt, Date.now(), { strike: !struck });
+      if (policyFor(failure.code).cooldown !== 'none') struck = true;
+      if (failure.code === 'CANCELLED') throw failure;
+
+      if (retry && failure.retryable && !decision.giveUp && lines === linesBefore) {
+        retryDelayMs = decision.delayMs;
+      } else {
+        return { lines, completed: false, error: failure };
+      }
+    } finally {
+      releaseSlot();
+    }
+
+    await sleep(retryDelayMs, signal);
   }
 }

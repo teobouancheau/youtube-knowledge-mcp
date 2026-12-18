@@ -11,6 +11,7 @@ vi.mock('../../src/utils/preflight.js', () => ({ requireFfmpeg: vi.fn() }));
 import { getChapters, getVideoInfo } from '../../src/utils/youtube.js';
 import { requireFfmpeg } from '../../src/utils/preflight.js';
 import { extractClip, extractFrame, resolveRange, safeStem } from '../../src/utils/clips.js';
+import { clearStreamUrlCache } from '../../src/utils/video-stream.js';
 import { execa } from 'execa';
 import { YouTubeError } from '../../src/utils/errors.js';
 
@@ -359,6 +360,7 @@ describe('extractClip', () => {
 describe('extractFrame', () => {
   beforeEach(() => {
     vi.clearAllMocks();
+    clearStreamUrlCache();
     vi.mocked(getVideoInfo).mockResolvedValue(VIDEO);
     vi.mocked(requireFfmpeg).mockResolvedValue(undefined);
   });

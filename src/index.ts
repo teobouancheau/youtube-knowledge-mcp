@@ -5,6 +5,7 @@ import { formatPreflightReport, runPreflight } from './utils/preflight.js';
 import { startHttp } from './http.js';
 import { serverVersion } from './utils/version.js';
 import { describeYtDlpEnv, readYtDlpEnv } from './utils/ytdlp-env.js';
+import { readObscuraConfig } from './utils/obscura-probe.js';
 import { registerPrompts } from './prompts.js';
 import { registerTools } from './registry/index.js';
 import { registerResources } from './resources.js';
@@ -74,6 +75,8 @@ export async function main(): Promise<void> {
   // file stops the server at boot rather than failing the first tool call.
   const session = readYtDlpEnv();
   if (session.cookies !== 'none' || session.proxy) console.error(describeYtDlpEnv(session));
+  // Validate the optional sidecar's settings at boot too, before a tool call.
+  readObscuraConfig();
   await announcePreflight();
 
   if (mode === 'http') {

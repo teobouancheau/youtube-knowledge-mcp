@@ -1,5 +1,6 @@
 import { YouTubeError } from './errors.js';
 import { runYtDlp } from './ytdlp.js';
+import { singleFlight } from './single-flight.js';
 
 /**
  * Handing a video's stream to ffmpeg without downloading the file.
@@ -23,14 +24,20 @@ export const SCAN_STREAM_SELECTOR = 'bestvideo[height<=360]/worst';
  */
 export const FFMPEG_NETWORK_INPUT_ARGS = ['-protocol_whitelist', 'https,tls,tcp,crypto'];
 
-export async function resolveStreamUrl(
-  videoId: string,
-  selector: string,
-  label: string
-): Promise<string> {
+/** YouTube media URLs last hours; keeping one avoids re-resolving for every frame. */
+const STREAM_URL_TTL_MS = 2 * 60 * 60_000;
+
+interface CachedStreamUrl {
+  url: string;
+  expiresAt: number;
+}
+
+const streamUrlCache = new Map<string, CachedStreamUrl>();
+const streamUrlFlight = singleFlight<string, string>(async (key) => {
+  const [videoId = '', selector = ''] = key.split('\n');
   const mediaUrl = (
     await runYtDlp(['-f', selector, '--get-url', '--no-playlist'], {
-      label: `${label} (resolve)`,
+      label: 'resolve stream',
       target: `https://www.youtube.com/watch?v=${videoId}`,
     })
   )
@@ -44,4 +51,24 @@ export async function resolveStreamUrl(
   }
 
   return mediaUrl;
+});
+
+export async function resolveStreamUrl(
+  videoId: string,
+  selector: string,
+  _label: string
+): Promise<string> {
+  const key = `${videoId}\n${selector}`;
+  const cached = streamUrlCache.get(key);
+  if (cached !== undefined && cached.expiresAt > Date.now()) return cached.url;
+
+  const mediaUrl = await streamUrlFlight.run(key);
+  streamUrlCache.set(key, { url: mediaUrl, expiresAt: Date.now() + STREAM_URL_TTL_MS });
+  return mediaUrl;
+}
+
+/** Test seam; the cache is process-wide in normal use. */
+export function clearStreamUrlCache(): void {
+  streamUrlCache.clear();
+  streamUrlFlight.forget();
 }

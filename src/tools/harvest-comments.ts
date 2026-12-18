@@ -23,7 +23,7 @@ export const harvestCommentsSchema = {
     .default(5_000)
     .describe(
       `Comments to extract, replies included (max ${String(MAX_COMMENTS_PER_VIDEO)}). At a measured ` +
-        '~17 comments/second this is roughly 5 minutes per 5,000.'
+        '~17 comments/second, the call’s time budget scales with the cap (about 5 minutes per 5,000).'
     ),
   sort: z
     .enum(['top', 'new'])
@@ -73,7 +73,12 @@ export async function harvestCommentsHandler({
   return withVideoHarvestLock(videoId, async () => {
     const startedAt = Date.now();
     const [result, details] = await Promise.all([
-      getComments(video, { limit: maxComments, sort, maxRepliesPerThread }),
+      getComments(video, {
+        limit: maxComments,
+        sort,
+        maxRepliesPerThread,
+        retry: maxComments <= 500,
+      }),
       getVideoDetails(video).catch(() => undefined),
     ]);
 

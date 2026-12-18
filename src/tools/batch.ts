@@ -4,6 +4,8 @@ import { toolResult } from '../utils/format.js';
 import { asYouTubeError } from '../utils/errors.js';
 import { reportProgress, throwIfAborted } from '../utils/context.js';
 import { countWords, formatTimestamp, segmentsToText, windowText } from '../utils/transcript.js';
+import { inBatches } from '../utils/batches.js';
+import { concurrencyState } from '../utils/ytdlp.js';
 import type { CallToolResult } from '@modelcontextprotocol/sdk/types.js';
 
 /**
@@ -61,43 +63,48 @@ export async function getTranscriptsHandler({
 }): Promise<CallToolResult> {
   const sections: string[] = [];
   const results: Record<string, unknown>[] = [];
-  let succeeded = 0;
-
-  for (const [index, video] of videos.entries()) {
+  const outcomes = await inBatches(videos, concurrencyState().limit, async (video, index) => {
     throwIfAborted();
     reportProgress(index, videos.length, `Fetching transcript ${index + 1} of ${videos.length}`);
-
     try {
       const result = await getTranscript(video, { language });
       const windowed = windowText(segmentsToText(result.segments), 0, maxCharsPerVideo);
 
-      sections.push(
-        [
-          `## ${result.videoId} (${result.language})`,
-          windowed.truncated
-            ? `Truncated at ${maxCharsPerVideo.toLocaleString()} of ${windowed.totalChars.toLocaleString()} characters. Call get_transcript for the rest.`
-            : undefined,
-          '',
-          windowed.text,
-        ]
-          .filter((line): line is string => line !== undefined)
-          .join('\n')
-      );
-      results.push({
+      const section = [
+        `## ${result.videoId} (${result.language})`,
+        windowed.truncated
+          ? `Truncated at ${maxCharsPerVideo.toLocaleString()} of ${windowed.totalChars.toLocaleString()} characters. Call get_transcript for the rest.`
+          : undefined,
+        '',
+        windowed.text,
+      ]
+        .filter((line): line is string => line !== undefined)
+        .join('\n');
+      const entry = {
         video,
         videoId: result.videoId,
         language: result.language,
         text: windowed.text,
         truncated: windowed.truncated,
         totalChars: windowed.totalChars,
-      });
-      succeeded++;
+      };
+      return { ok: true as const, section, entry };
     } catch (error) {
       // One unavailable video must not lose the other twenty-four.
       const failure = asYouTubeError(error);
-      sections.push(`## ${video}\n[${failure.code}] ${failure.message}`);
-      results.push({ video, error: failure.code });
+      return {
+        ok: false as const,
+        section: `## ${video}\n[${failure.code}] ${failure.message}`,
+        entry: { video, error: failure.code },
+      };
     }
+  });
+
+  let succeeded = 0;
+  for (const outcome of outcomes) {
+    sections.push(outcome.section);
+    results.push(outcome.entry);
+    if (outcome.ok) succeeded++;
   }
 
   reportProgress(videos.length, videos.length);
@@ -173,7 +180,7 @@ export async function digestPlaylistHandler({
   const sections: string[] = [];
   const structuredVideos: Record<string, unknown>[] = [];
 
-  for (const [index, video] of videos.entries()) {
+  const outcomes = await inBatches(videos, concurrencyState().limit, async (video, index) => {
     throwIfAborted();
     reportProgress(index, videos.length, `Inspecting ${index + 1} of ${videos.length}`);
 
@@ -226,8 +233,12 @@ export async function digestPlaylistHandler({
       }
     }
 
-    sections.push(lines.join('\n'));
-    structuredVideos.push(entry);
+    return { line: lines.join('\n'), entry };
+  });
+
+  for (const outcome of outcomes) {
+    sections.push(outcome.line);
+    structuredVideos.push(outcome.entry);
   }
 
   reportProgress(videos.length, videos.length);

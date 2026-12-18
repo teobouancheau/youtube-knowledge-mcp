@@ -1,8 +1,8 @@
 import { join } from 'node:path';
 import { mkdir } from 'node:fs/promises';
-import { execa } from 'execa';
 import { YouTubeError } from './errors.js';
 import { requireFfmpeg } from './preflight.js';
+import { runFfmpeg } from './ffmpeg.js';
 import { resolveOutputDir } from './validate.js';
 import { TIMEOUTS, runYtDlp } from './ytdlp.js';
 import { AFTER_MOVE_TEMPLATE, readAfterMove } from './youtube-download.js';
@@ -239,31 +239,27 @@ export async function extractFrame(
     `${safeStem(info.title, info.id)} [${Math.round(timestamp)}s].${options.format}`
   );
 
-  try {
-    await execa(
-      'ffmpeg',
-      [
-        ...FFMPEG_NETWORK_INPUT_ARGS,
-        // -ss before -i seeks without decoding everything up to that point.
-        '-ss',
-        String(timestamp),
-        '-i',
-        mediaUrl,
-        '-frames:v',
-        '1',
-        '-q:v',
-        '2',
-        '-y',
-        filePath,
-      ],
-      { timeout: TIMEOUTS.transcript }
-    );
-  } catch (error) {
-    throw new YouTubeError('YTDLP_FAILED', 'ffmpeg could not capture that frame.', {
+  await runFfmpeg(
+    [
+      ...FFMPEG_NETWORK_INPUT_ARGS,
+      // -ss before -i seeks without decoding everything up to that point.
+      '-ss',
+      String(timestamp),
+      '-i',
+      mediaUrl,
+      '-frames:v',
+      '1',
+      '-q:v',
+      '2',
+      '-y',
+      filePath,
+    ],
+    {
+      failure: 'ffmpeg could not capture that frame.',
       nextStep: 'Try a different timestamp, or check that ffmpeg works with network input.',
-      cause: error,
-    });
-  }
+      timeoutMs: TIMEOUTS.transcript,
+    }
+  );
 
   return { videoId: info.id, title: info.title, filePath, timestamp };
 }

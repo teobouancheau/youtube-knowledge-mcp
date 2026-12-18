@@ -23,6 +23,7 @@ vi.mock('execa', () => ({
 type FakeExecaError = InstanceType<typeof FakeExecaError>;
 
 import { execa } from 'execa';
+import { refreshObscuraSession } from '../../src/utils/obscura-session.js';
 import {
   runYtDlp,
   parseYtDlpJson,
@@ -34,6 +35,15 @@ import {
 const TARGET = 'https://www.youtube.com/watch?v=dQw4w9WgXcQ';
 import { runWithRequestContext } from '../../src/utils/context.js';
 import { YouTubeError } from '../../src/utils/errors.js';
+
+vi.mock('../../src/utils/obscura-session.js', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('../../src/utils/obscura-session.js')>();
+  return {
+    ...actual,
+    refreshObscuraSession: vi.fn(() => Promise.resolve(false)),
+    sessionCookieArgs: vi.fn(() => []),
+  };
+});
 
 const mockedExeca = vi.mocked(execa);
 
@@ -122,13 +132,24 @@ describe('runYtDlp', () => {
     expect(mockedExeca).toHaveBeenCalledTimes(2);
   });
 
-  it('gives up after the attempt cap', async () => {
+  it('gives up after the attempt cap the pacer policy declares', async () => {
     mockedExeca.mockRejectedValue(failWith({ stderr: 'HTTP Error 429: Too Many Requests' }));
 
     await expect(runYtDlp(['--version'], { target: TARGET })).rejects.toMatchObject({
       code: 'RATE_LIMITED',
     });
-    expect(mockedExeca).toHaveBeenCalledTimes(3);
+    expect(mockedExeca).toHaveBeenCalledTimes(5);
+  });
+
+  it('counts the retries of one failed call as a single strike', async () => {
+    mockedExeca.mockRejectedValue(failWith({ stderr: 'HTTP Error 429: Too Many Requests' }));
+
+    await expect(runYtDlp(['--version'], { target: TARGET })).rejects.toMatchObject({
+      code: 'RATE_LIMITED',
+    });
+
+    const { pacerState } = await import('../../src/utils/ytdlp-pacer.js');
+    expect(pacerState().strikes).toBe(1);
   });
 
   it('refuses to spawn while the circuit is open, and names the likely cause', async () => {
@@ -514,9 +535,13 @@ describe('runYtDlp target handling', () => {
     mockedExeca.mockResolvedValue({ stdout: '' } as never);
     process.env.YOUTUBE_MCP_COOKIES_FROM_BROWSER = 'firefox';
     try {
+      const env = await import('../../src/utils/ytdlp-env.js');
+      env.resetYtDlpEnvCache();
       await runYtDlp(['--skip-download'], { target: TARGET });
     } finally {
       delete process.env.YOUTUBE_MCP_COOKIES_FROM_BROWSER;
+      const env = await import('../../src/utils/ytdlp-env.js');
+      env.resetYtDlpEnvCache();
     }
 
     const argv = mockedExeca.mock.calls[0]?.[1];
@@ -547,5 +572,44 @@ describe('runYtDlp target handling', () => {
     const list = Array.isArray(argv) ? argv : [];
     expect(list.slice(-2)).toEqual(['--', '--exec=id']);
     expect(list.filter((arg) => arg === '--exec=id')).toHaveLength(1);
+  });
+});
+
+describe('Obscura bot-check refresh', () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+    resetPacer();
+    vi.mocked(refreshObscuraSession).mockResolvedValue(false);
+  });
+
+  it('retries once after Obscura warms a session', async () => {
+    vi.mocked(refreshObscuraSession).mockResolvedValue(true);
+    mockedExeca
+      .mockRejectedValueOnce(failWith({ stderr: 'Sign in to confirm you’re not a bot' }))
+      .mockResolvedValueOnce(ok('recovered'));
+
+    await expect(runYtDlp(['--version'], { target: TARGET })).resolves.toBe('recovered');
+    expect(refreshObscuraSession).toHaveBeenCalledTimes(1);
+    expect(mockedExeca).toHaveBeenCalledTimes(2);
+  });
+
+  it('gives up without another spawn when the refresh is unavailable', async () => {
+    mockedExeca.mockRejectedValue(failWith({ stderr: 'Sign in to confirm you’re not a bot' }));
+
+    await expect(runYtDlp(['--version'], { target: TARGET })).rejects.toMatchObject({
+      code: 'BOT_CHECK',
+    });
+    expect(refreshObscuraSession).toHaveBeenCalledTimes(1);
+    expect(mockedExeca).toHaveBeenCalledTimes(1);
+  });
+
+  it('does not refresh a call that asked for no retries', async () => {
+    vi.mocked(refreshObscuraSession).mockResolvedValue(true);
+    mockedExeca.mockRejectedValue(failWith({ stderr: 'Sign in to confirm you’re not a bot' }));
+
+    await expect(runYtDlp(['--version'], { target: TARGET, retry: false })).rejects.toMatchObject({
+      code: 'BOT_CHECK',
+    });
+    expect(refreshObscuraSession).not.toHaveBeenCalled();
   });
 });

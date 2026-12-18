@@ -59,8 +59,10 @@ matching `delete_*` tool, or remove the folder.
 The plugin sets none of these. If you export them yourself before starting Claude, they
 apply: `YOUTUBE_MCP_COOKIES_FROM_BROWSER` or `YOUTUBE_MCP_COOKIES_FILE` lets yt-dlp use
 your signed in YouTube session for age restricted or members only videos, and
-`YOUTUBE_MCP_PROXY` routes yt-dlp through a proxy. Cookies are your account, so leave
-them unset unless you need them. See the
+`YOUTUBE_MCP_PROXY` routes yt-dlp through a proxy. If Obscura is installed on your `PATH`
+and `YOUTUBE_MCP_OBSCURA` is `auto` (the default), the server can also use its local
+stealth session on a bot check; set `YOUTUBE_MCP_OBSCURA=off` to keep the server on yt-dlp
+alone. Cookies are your account, so leave them unset unless you need them. See the
 [full configuration reference](https://github.com/teobouancheau/youtube-knowledge-mcp#environment-variables).
 
 ## Privacy and license

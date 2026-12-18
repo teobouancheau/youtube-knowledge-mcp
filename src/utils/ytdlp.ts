@@ -1,10 +1,11 @@
 import { execa, ExecaError } from 'execa';
 import { currentContext, log } from './context.js';
 import { sleep } from './sleep.js';
-import { circuitOpen, onFailure, onSuccess, waitMs } from './ytdlp-pacer.js';
+import { circuitOpen, onFailure, onSuccess, policyFor, waitMs } from './ytdlp-pacer.js';
 import { YouTubeError, classifyYtDlpFailure } from './errors.js';
 import { acquireSlot, releaseSlot } from './ytdlp-limiter.js';
-import { readYtDlpEnv } from './ytdlp-env.js';
+import { cachedYtDlpEnv } from './ytdlp-env.js';
+import { refreshObscuraSession, sessionCookieArgs } from './obscura-session.js';
 
 export { concurrencyState } from './ytdlp-limiter.js';
 export { parseYtDlpJson, parseYtDlpJsonLines } from './ytdlp-parse.js';
@@ -30,7 +31,6 @@ export const TIMEOUTS = {
   download: 0,
 } as const;
 
-const MAX_ATTEMPTS = 3;
 /** Guards against a pathological video description blowing up memory. */
 const MAX_OUTPUT_BYTES = 64 * 1024 * 1024;
 
@@ -63,6 +63,53 @@ export interface RunOptions {
 }
 
 /**
+ * The full argv for one spawn: socket timeout, session flags, caller args, `--`, target.
+ *
+ * Shared with the streaming runner so both paths can never drift on argument
+ * order or the target terminator.
+ */
+export function buildYtDlpArgv(args: string[], target: string): string[] {
+  return [
+    '--socket-timeout',
+    SOCKET_TIMEOUT_S,
+    ...cachedYtDlpEnv().args,
+    ...sessionCookieArgs(),
+    ...args,
+    '--',
+    target,
+  ];
+}
+
+/**
+ * Waits out an open circuit or a shared cooldown before a call's first attempt.
+ *
+ * Kept outside the retry try/catch: an open circuit is this server's own
+ * decision, not a spawn failure, and retrying it would spawn what the circuit
+ * exists to prevent. Attempts after the first only honour their backoff.
+ */
+export async function waitBeforeAttempt(
+  attempt: number,
+  label: string,
+  signal: AbortSignal | undefined
+): Promise<void> {
+  const wait = attempt === 1 ? waitMs() : 0;
+  if (wait <= 0) return;
+
+  if (circuitOpen()) {
+    throw new YouTubeError(
+      'RATE_LIMITED',
+      'YouTube has refused this client repeatedly, so requests are paused.',
+      {
+        nextStep: `Wait about ${String(Math.ceil(wait / 60_000))} minutes. If it persists this address is likely being gated: check check_health for the cookie and PO token provider settings.`,
+        retryable: true,
+      }
+    );
+  }
+  log('info', `${label} waiting ${String(wait)}ms before spawning`);
+  await sleep(wait, signal);
+}
+
+/**
  * Run yt-dlp and return its stdout.
  *
  * Arguments are always passed as an array — never a shell string — so video
@@ -72,7 +119,8 @@ export interface RunOptions {
 export async function runYtDlp(args: string[], options: RunOptions): Promise<string> {
   const { timeoutMs = TIMEOUTS.metadata, retry = true, label = 'yt-dlp', target } = options;
   const { signal } = currentContext();
-  const maxAttempts = retry ? MAX_ATTEMPTS : 1;
+  let struck = false;
+  let refreshedSession = false;
 
   for (let attempt = 1; ; attempt++) {
     // Not `signal.throwIfAborted()`: that throws a bare DOMException, which
@@ -82,31 +130,7 @@ export async function runYtDlp(args: string[], options: RunOptions): Promise<str
       throw new YouTubeError('CANCELLED', 'The request was cancelled.');
     }
 
-    // The cooldown gates NEW work, not this call's own retries: it applies on
-    // the first attempt only. Mixing the two would make a single call's latency
-    // unbounded — its retry would wait out a global cooldown that exists to
-    // slow the *next* caller down. Retries use the backoff.
-    //
-    // Deliberately outside the try: an open circuit is this server's own
-    // decision, not a spawn failure, and letting the catch below translate and
-    // retry it would spawn the very request the circuit exists to prevent.
-    // Waiting also happens before a slot is taken, so a cooling-down server
-    // does not sit on the concurrency queue while it waits.
-    const wait = attempt === 1 ? waitMs() : 0;
-    if (wait > 0) {
-      if (circuitOpen()) {
-        throw new YouTubeError(
-          'RATE_LIMITED',
-          'YouTube has refused this client repeatedly, so requests are paused.',
-          {
-            nextStep: `Wait about ${String(Math.ceil(wait / 60_000))} minutes. If it persists this address is likely being gated: check check_health for the cookie and PO token provider settings.`,
-            retryable: true,
-          }
-        );
-      }
-      log('info', `${label} waiting ${String(wait)}ms before spawning`);
-      await sleep(wait, signal);
-    }
+    await waitBeforeAttempt(attempt, label, signal);
 
     try {
       const stdout = await spawnOnce(args, target, timeoutMs, signal);
@@ -114,14 +138,25 @@ export async function runYtDlp(args: string[], options: RunOptions): Promise<str
       return stdout;
     } catch (error) {
       const failure = translateExecaFailure(error, timeoutMs);
-      const decision = onFailure(failure.code, attempt);
+
+      if (failure.code === 'BOT_CHECK' && retry && !refreshedSession) {
+        const refreshed = await refreshObscuraSession();
+        if (refreshed) {
+          refreshedSession = true;
+          log('info', `${label} refreshed the YouTube session through Obscura, retrying once`);
+          continue;
+        }
+      }
+
+      const decision = onFailure(failure.code, attempt, Date.now(), { strike: !struck });
+      if (policyFor(failure.code).cooldown !== 'none') struck = true;
 
       // The error's own `retryable` wins over the pacer's policy. The
       // classifier read the stderr and knows whether a retry can help; the
       // pacer only knows the code. Dropping this gate made every unclassified
       // YTDLP_FAILED retry, doubling requests on exactly the failures we cannot
       // diagnose — the opposite of the point.
-      if (!failure.retryable || decision.giveUp || attempt >= maxAttempts) throw failure;
+      if (!retry || !failure.retryable || decision.giveUp) throw failure;
 
       log(
         'warning',
@@ -142,17 +177,7 @@ async function spawnOnce(
 ): Promise<string> {
   await acquireSlot(signal);
   try {
-    // Session flags (cookies, proxy, pacing) go first so a caller's argument can
-    // never be read as their value; the target goes last, behind `--`.
-    const argv = [
-      '--socket-timeout',
-      SOCKET_TIMEOUT_S,
-      ...readYtDlpEnv().args,
-      ...args,
-      '--',
-      target,
-    ];
-    const { stdout } = await execa('yt-dlp', argv, {
+    const { stdout } = await execa('yt-dlp', buildYtDlpArgv(args, target), {
       timeout: timeoutMs > 0 ? timeoutMs : undefined,
       cancelSignal: signal,
       maxBuffer: MAX_OUTPUT_BYTES,
@@ -164,7 +189,7 @@ async function spawnOnce(
   }
 }
 
-function translateExecaFailure(error: unknown, timeoutMs: number): YouTubeError {
+export function translateExecaFailure(error: unknown, timeoutMs: number): YouTubeError {
   if (error instanceof YouTubeError) return error;
 
   if (!(error instanceof ExecaError)) {

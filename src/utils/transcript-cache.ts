@@ -1,6 +1,6 @@
-import { join } from 'path';
-import { readFile, unlink } from 'fs/promises';
-import { existsSync, readdirSync } from 'fs';
+import { join } from 'node:path';
+import { mkdtemp, readFile, rm } from 'node:fs/promises';
+import { existsSync } from 'node:fs';
 import { YouTubeError } from './errors.js';
 import { TIMEOUTS, runYtDlp } from './ytdlp.js';
 import { noCaptionsError } from './caption-probe.js';
@@ -11,6 +11,7 @@ import {
   asrPath,
   captionsPath,
   readTranscriptFile,
+  transcriptMarkerPath,
   writeTranscriptFile,
 } from './transcript-files.js';
 import {
@@ -46,10 +47,7 @@ export interface GetTranscriptOptions {
 
 /** True when a usable transcript is already on disk, in any language. */
 export function hasCachedTranscript(videoId: string): boolean {
-  if (!existsSync(TRANSCRIPT_DIR)) return false;
-  return readdirSync(TRANSCRIPT_DIR).some(
-    (name) => name.startsWith(`${videoId}.`) && name.endsWith('.json')
-  );
+  return existsSync(transcriptMarkerPath(videoId));
 }
 
 export function resultFromEntry(
@@ -86,8 +84,9 @@ export async function getTranscript(
     if (cached) return resultFromEntry(cached, videoId, 'captions');
   }
 
-  const tempDir = join(TRANSCRIPT_DIR, 'temp');
-  await ensurePrivateDir(tempDir);
+  // One directory per call: concurrent reads of the same video must not share
+  // a subtitle path, and failed runs must not leave files behind.
+  const tempDir = await mkdtemp(join(TRANSCRIPT_DIR, 'fetch-'));
   const outputTemplate = join(tempDir, videoId);
 
   try {
@@ -114,7 +113,7 @@ export async function getTranscript(
         file: `${outputTemplate}.${preferredLang}-orig.vtt`,
         language: `${preferredLang} (auto-generated)`,
       },
-      { file: `${outputTemplate}.en.vtt`, language: 'en' },
+      ...(preferredLang === 'en' ? [] : [{ file: `${outputTemplate}.en.vtt`, language: 'en' }]),
     ];
 
     const found = candidates.find((candidate) => existsSync(candidate.file));
@@ -131,7 +130,6 @@ export async function getTranscript(
       segments,
     };
     await writeTranscriptFile(captionsPath(videoId, preferredLang), entry);
-    await unlink(found.file).catch(() => undefined);
 
     return {
       transcript: segmentsToText(segments),
@@ -156,5 +154,7 @@ export async function getTranscript(
       nextStep: 'Verify the video exists and has captions, or call check_health.',
       cause: error,
     });
+  } finally {
+    await rm(tempDir, { recursive: true, force: true }).catch(() => undefined);
   }
 }

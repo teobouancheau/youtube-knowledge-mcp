@@ -251,6 +251,20 @@ describe('prune_harvest', () => {
     });
   });
 
+  it('removes harvest events with the comments they describe', async () => {
+    const store = await seed();
+    store
+      .prepare(
+        "INSERT INTO harvest_event (scope, target_id, at, state, delta) VALUES ('video-comments','v1',1,'complete',1)"
+      )
+      .run();
+
+    await pruneHarvestHandler({ ...CONFIRM, video: 'v1', scope: 'comments' });
+
+    const count = Number(store.prepare('SELECT COUNT(*) AS n FROM harvest_event').get()?.n);
+    expect(count).toBe(0);
+  });
+
   it('clears everything when asked, and can vacuum', async () => {
     await seed();
     const structured = structuredOf(

@@ -44,7 +44,8 @@ function recordJson(row: StatsRow): string {
     json = JSON.stringify(trimmed);
     if (Buffer.byteLength(json) <= MAX_DETAIL_JSON_BYTES) return json;
   }
-  return JSON.stringify({ id: row.id, title: row.title ?? null, detail_truncated: true });
+  const title = typeof row.title === 'string' ? row.title.slice(0, 200) : null;
+  return JSON.stringify({ id: row.id, title, detail_truncated: true });
 }
 
 /** Writes a read onto the video's catalogue row. A video the catalogue has not seen is left alone. */
@@ -65,7 +66,7 @@ export function saveVideoDetail(database: DatabaseSync, row: StatsRow, now: numb
       now,
       recordJson(row),
       heatmap.length === 0 ? null : JSON.stringify(heatmap),
-      row.id
+      row.id ?? null
     );
 }
 

@@ -2,6 +2,8 @@ import type { ThumbnailTab } from '../thumbnail-schemas.js';
 import { asYouTubeError } from './errors.js';
 import type { TabListing } from './thumbnail-entry.js';
 import { listVideos, type VideoListItem } from './youtube.js';
+import { inBatches } from './batches.js';
+import { concurrencyState } from './ytdlp.js';
 
 /**
  * List each tab. The uploads tab must list — every channel has one, so a
@@ -18,17 +20,27 @@ export async function listTabs(
   const listings: TabListing[] = [];
   const tabErrors: { tab: ThumbnailTab; error: string }[] = [];
 
-  for (const tab of tabs) {
+  interface Result {
+    tab: ThumbnailTab;
+    videos?: VideoListItem[];
+    error?: string;
+  }
+  const results = await inBatches(tabs, concurrencyState().limit, async (tab): Promise<Result> => {
     try {
       const videos: VideoListItem[] = (await listVideos(`${base}/${tab}`, maxVideos)).slice(
         0,
         maxVideos
       );
-      listings.push({ tab, videos });
+      return { tab, videos };
     } catch (error) {
       if (tab === 'videos') throw error;
-      tabErrors.push({ tab, error: asYouTubeError(error).code });
+      return { tab, error: asYouTubeError(error).code };
     }
+  });
+
+  for (const result of results) {
+    if (result.videos !== undefined) listings.push({ tab: result.tab, videos: result.videos });
+    else if (result.error !== undefined) tabErrors.push({ tab: result.tab, error: result.error });
   }
   return { listings, tabErrors };
 }

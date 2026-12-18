@@ -1,6 +1,6 @@
 import { join } from 'path';
 import { z } from 'zod';
-import { readFile, rm } from 'fs/promises';
+import { readFile, rm, stat } from 'fs/promises';
 import { existsSync } from 'fs';
 import { YouTubeError } from './errors.js';
 import { hasCachedTranscript } from './youtube.js';
@@ -255,16 +255,36 @@ export async function listTags(): Promise<string[]> {
 
 const INDEX_SEARCH_FILE = dataDir('search-index.json');
 
+interface CachedSearchIndex {
+  mtimeMs: number;
+  size: number;
+  index: SearchIndex;
+}
+
+let searchCache: CachedSearchIndex | undefined;
+
 async function loadSearchIndex(): Promise<SearchIndex> {
   await ensureDirectories();
+  const info = await stat(INDEX_SEARCH_FILE).catch(() => undefined);
+  if (
+    info !== undefined &&
+    searchCache?.mtimeMs === info.mtimeMs &&
+    searchCache.size === info.size
+  ) {
+    return searchCache.index;
+  }
+
   // A corrupt index is a cache, not data: `fromJSON` rebuilds from what it can
   // read rather than failing, and an unreadable file yields an empty index.
-  return SearchIndex.fromJSON(await readJsonFile(INDEX_SEARCH_FILE, z.unknown()));
+  const index = SearchIndex.fromJSON(await readJsonFile(INDEX_SEARCH_FILE, z.unknown()));
+  searchCache = info === undefined ? undefined : { mtimeMs: info.mtimeMs, size: info.size, index };
+  return index;
 }
 
 async function persistSearchIndex(index: SearchIndex): Promise<void> {
   // Not pretty-printed: indentation is most of the bytes in an index nobody reads.
   await writeJsonAtomic(INDEX_SEARCH_FILE, index.toJSON(), { pretty: false });
+  searchCache = undefined;
 }
 
 async function indexDocument(

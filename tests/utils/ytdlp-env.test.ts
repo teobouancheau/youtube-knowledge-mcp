@@ -168,4 +168,22 @@ describe('describeYtDlpEnv', () => {
       describeYtDlpEnv(readYtDlpEnv({ YOUTUBE_MCP_COOKIES_FROM_BROWSER: 'chrome' }))
     ).toContain('browser (chrome)');
   });
+
+  it('reports concurrent fragments when configured', () => {
+    expect(describeYtDlpEnv(readYtDlpEnv({ YOUTUBE_MCP_CONCURRENT_FRAGMENTS: '6' }))).toContain(
+      'concurrent fragments: 6'
+    );
+  });
+});
+
+describe('YOUTUBE_MCP_CONCURRENT_FRAGMENTS', () => {
+  it('accepts an integer between 1 and 32', () => {
+    expect(readYtDlpEnv({ YOUTUBE_MCP_CONCURRENT_FRAGMENTS: '8' }).concurrentFragments).toBe(8);
+  });
+
+  it.each(['0', '33', '2.5', 'many'])('rejects %s', (value) => {
+    expect(() => readYtDlpEnv({ YOUTUBE_MCP_CONCURRENT_FRAGMENTS: value })).toThrow(
+      /YOUTUBE_MCP_CONCURRENT_FRAGMENTS/
+    );
+  });
 });

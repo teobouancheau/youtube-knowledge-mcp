@@ -38,7 +38,14 @@ export async function runFfmpeg(args: string[], run: FfmpegRun): Promise<FfmpegO
       cancelSignal: currentContext().signal,
       ...(run.input === undefined ? {} : { input: run.input }),
     });
-    return { stdout: Buffer.from(result.stdout), stderr: Buffer.from(result.stderr).toString() };
+    const { stdout } = result;
+    const stderr: unknown = result.stderr;
+    return {
+      stdout: Buffer.from(stdout),
+      stderr: Buffer.from(
+        typeof stderr === 'string' || stderr instanceof Uint8Array ? stderr : ''
+      ).toString(),
+    };
   } catch (error) {
     throw new YouTubeError('YTDLP_FAILED', run.failure, { nextStep: run.nextStep, cause: error });
   }

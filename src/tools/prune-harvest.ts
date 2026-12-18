@@ -77,6 +77,9 @@ export async function pruneHarvestHandler(input: {
       if (input.video !== undefined) {
         store.prepare('DELETE FROM comment WHERE video_id = ?').run(input.video);
         store
+          .prepare("DELETE FROM harvest_event WHERE scope = 'video-comments' AND target_id = ?")
+          .run(input.video);
+        store
           .prepare("DELETE FROM harvest_receipt WHERE scope = 'video-comments' AND target_id = ?")
           .run(input.video);
       } else if (input.channel !== undefined) {
@@ -85,8 +88,14 @@ export async function pruneHarvestHandler(input: {
             'DELETE FROM comment WHERE video_id IN (SELECT video_id FROM video WHERE channel_id = ?)'
           )
           .run(input.channel);
+        store
+          .prepare(
+            "DELETE FROM harvest_event WHERE scope = 'video-comments' AND target_id IN (SELECT video_id FROM video WHERE channel_id = ?)"
+          )
+          .run(input.channel);
       } else {
         store.exec('DELETE FROM comment');
+        store.exec("DELETE FROM harvest_event WHERE scope = 'video-comments'");
         store.exec("DELETE FROM harvest_receipt WHERE scope = 'video-comments'");
       }
     }
@@ -94,11 +103,17 @@ export async function pruneHarvestHandler(input: {
     if (input.scope !== 'comments') {
       // ON DELETE CASCADE takes the videos, and their comments, with the channel.
       if (input.channel !== undefined) {
+        store
+          .prepare(
+            'DELETE FROM harvest_event WHERE target_id = ? OR target_id IN (SELECT video_id FROM video WHERE channel_id = ?)'
+          )
+          .run(input.channel, input.channel);
         store.prepare('DELETE FROM channel WHERE channel_id = ?').run(input.channel);
         store
           .prepare("DELETE FROM harvest_receipt WHERE scope = 'channel-catalog' AND target_id = ?")
           .run(input.channel);
       } else {
+        store.exec('DELETE FROM harvest_event');
         store.exec('DELETE FROM channel');
         store.exec('DELETE FROM video');
         store.exec('DELETE FROM harvest_receipt');

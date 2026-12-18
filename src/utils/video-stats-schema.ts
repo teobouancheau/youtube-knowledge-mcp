@@ -9,7 +9,7 @@ export const heatmapEntrySchema = z.object({
 });
 
 export const videoStatsRowSchema = z.object({
-  id: z.string(),
+  id: z.string().nullish(),
   title: z.string().nullish(),
   channel: z.string().nullish(),
   channel_id: z.string().nullish(),
@@ -22,7 +22,7 @@ export const videoStatsRowSchema = z.object({
   comment_count: z.number().nullish(),
   concurrent_view_count: z.number().nullish(),
   categories: z.array(z.string()).nullish(),
-  tags: z.array(z.string()).nullish(),
+  tags: z.unknown().optional(),
   age_limit: z.number().nullish(),
   availability: z.string().nullish(),
   live_status: z.string().nullish(),

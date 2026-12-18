@@ -102,10 +102,16 @@ export function toVideoStats(row: z.infer<typeof videoStatsRowSchema>): VideoSta
     ...present('fps', row.fps),
   };
 
+  const id = row.id ?? '';
+  const rawTags: unknown = row.tags;
+  const tags = Array.isArray(rawTags)
+    ? rawTags.filter((tag): tag is string => typeof tag === 'string')
+    : [];
+
   return {
-    id: row.id,
+    id,
     title: row.title ?? 'Unknown',
-    url: watchUrl(row.id),
+    url: watchUrl(id),
     channel: row.channel ?? 'Unknown',
     ...present('channelId', row.channel_id),
     ...present('channelFollowerCount', row.channel_follower_count),
@@ -118,7 +124,7 @@ export function toVideoStats(row: z.infer<typeof videoStatsRowSchema>): VideoSta
     ...present('likeCount', row.like_count),
     ...present('commentCount', row.comment_count),
     categories: row.categories ?? [],
-    tags: row.tags ?? [],
+    tags,
     ageLimit: row.age_limit ?? 0,
     ...present('availability', row.availability),
     ...present('liveStatus', row.live_status),
@@ -179,7 +185,8 @@ export async function fetchVideoStatsRow(
     target: watchUrl(videoId),
   });
 
-  return parseYtDlpJson(stdout, videoStatsRowSchema, 'video stats');
+  const row = parseYtDlpJson(stdout, videoStatsRowSchema, 'video stats');
+  return { ...row, id: row.id ?? videoId };
 }
 
 export async function getVideoStats(urlOrId: string): Promise<VideoStats> {

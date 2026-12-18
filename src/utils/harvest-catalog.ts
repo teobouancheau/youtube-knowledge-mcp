@@ -1,12 +1,19 @@
 import type { DatabaseSync } from 'node:sqlite';
-import { runYtDlp, TIMEOUTS } from './ytdlp.js';
-import { FLAT_PRINT_TEMPLATE, flatEntrySchema, toVideoListItem } from './flat-listing.js';
+import { runYtDlpLines } from './ytdlp-stream.js';
+import {
+  FLAT_PRINT_TEMPLATE,
+  flatEntrySchema,
+  toVideoListItem,
+  type FlatEntry,
+} from './flat-listing.js';
 import { parseYtDlpJsonLines } from './ytdlp-parse.js';
 import { resolveListTarget } from './youtube-url.js';
 import { getChannelInfo } from './youtube-channel.js';
 import { coverageOf } from './coverage.js';
 import { saveReceipt } from './harvest-receipts.js';
 import { inTransaction } from './store.js';
+import { inBatches } from './batches.js';
+import { concurrencyState } from './ytdlp-limiter.js';
 import { throwIfAborted, reportProgress } from './context.js';
 import { countRows } from './store-rows.js';
 import { withChannelHarvestLock } from './harvest-lock.js';
@@ -40,6 +47,12 @@ export const MAX_VIDEOS_PER_CATALOG = 10_000;
  */
 export function isAbsentTab(error: unknown): boolean {
   return error instanceof YouTubeError && error.code === 'NOT_FOUND';
+}
+
+function errorMessage(error: unknown): string {
+  if (error instanceof YouTubeError) return error.message;
+  if (error instanceof Error) return error.message;
+  return 'Unknown error';
 }
 
 export interface TabResult {
@@ -80,29 +93,55 @@ ON CONFLICT(video_id) DO UPDATE SET
     ELSE json_insert(video.also_in_tabs, '$[#]', excluded.tab)
   END`;
 
-/** A channel tab as yt-dlp's flat listing, one JSON object per line, newest first. */
+/** A channel tab as yt-dlp's flat listing, streamed one JSON line at a time. */
+export async function streamTab(
+  channelUrl: string,
+  tab: HarvestTab,
+  limit: number,
+  onEntry: (entry: FlatEntry) => void,
+  label = `harvest_channel:${tab}`
+): Promise<{ completed: boolean; lines: number; error?: YouTubeError }> {
+  const args = [
+    '--skip-download',
+    '--flat-playlist',
+    '--lazy-playlist',
+    '--print',
+    FLAT_PRINT_TEMPLATE,
+    '--playlist-end',
+    String(limit),
+  ];
+
+  return runYtDlpLines(args, {
+    label,
+    target: resolveListTarget(`${channelUrl}/${tab}`),
+    onLine: (line) => {
+      for (const entry of parseYtDlpJsonLines(line, flatEntrySchema)) onEntry(entry);
+    },
+  });
+}
+
+/** The same listing as one string, for callers that need the whole stdout. */
 export async function listTab(
   channelUrl: string,
   tab: HarvestTab,
   limit: number,
   label = `harvest_channel:${tab}`
 ): Promise<string> {
-  return runYtDlp(
-    [
-      '--skip-download',
-      '--flat-playlist',
-      '--lazy-playlist',
-      '--print',
-      FLAT_PRINT_TEMPLATE,
-      '--playlist-end',
-      String(limit),
-    ],
-    {
-      label,
-      timeoutMs: TIMEOUTS.transcript,
-      target: resolveListTarget(`${channelUrl}/${tab}`),
-    }
+  const lines: string[] = [];
+  const result = await streamTab(
+    channelUrl,
+    tab,
+    limit,
+    (entry) => lines.push(JSON.stringify(entry)),
+    label
   );
+  if (!result.completed) {
+    throw (
+      result.error ??
+      new YouTubeError('YTDLP_FAILED', `Could not list the ${tab} tab of this channel.`)
+    );
+  }
+  return lines.join('\n');
 }
 
 /**
@@ -164,16 +203,42 @@ async function walkTabs(
     countRows(database.prepare('SELECT COUNT(*) FROM video WHERE channel_id = ?'), info.channelId);
   const before = countVideos();
 
-  for (const tab of HARVEST_TABS) {
-    throwIfAborted();
+  interface TabWalk {
+    tab: HarvestTab;
+    entries: ReturnType<typeof toVideoListItem>[];
+    completed: boolean;
+    error?: unknown;
+  }
+
+  const walks = await inBatches<HarvestTab, TabWalk>(
+    [...HARVEST_TABS],
+    concurrencyState().limit,
+    async (tab): Promise<TabWalk> => {
+      throwIfAborted();
+      const entries: FlatEntry[] = [];
+      try {
+        const result = await streamTab(info.channelUrl, tab, maxVideos, (entry) =>
+          entries.push(entry)
+        );
+        return {
+          tab,
+          entries: entries.map(toVideoListItem),
+          completed: result.completed,
+          ...(result.completed ? {} : { error: result.error }),
+        };
+      } catch (error) {
+        return { tab, entries: [], completed: false, error };
+      }
+    }
+  );
+
+  for (const walk of walks) {
+    const { tab, entries } = walk;
     reportProgress(tabs.length, HARVEST_TABS.length, `harvest_channel: ${tab}`);
 
-    let stdout: string;
-    try {
-      stdout = await listTab(info.channelUrl, tab, maxVideos);
-    } catch (error) {
-      const message = error instanceof YouTubeError ? error.message : String(error);
-      const absent = isAbsentTab(error);
+    if (entries.length === 0 && walk.error !== undefined) {
+      const message = errorMessage(walk.error);
+      const absent = isAbsentTab(walk.error);
       tabs.push({
         tab,
         listed: 0,
@@ -185,7 +250,6 @@ async function walkTabs(
       continue;
     }
 
-    const entries = parseYtDlpJsonLines(stdout, flatEntrySchema).map(toVideoListItem);
     const insert = database.prepare(UPSERT_VIDEO);
     const tabBefore = countVideos();
 
@@ -210,11 +274,13 @@ async function walkTabs(
       }
     });
 
+    const message = walk.error === undefined ? undefined : errorMessage(walk.error);
     tabs.push({
       tab,
       listed: entries.length,
       added: countVideos() - tabBefore,
-      complete: entries.length < maxVideos,
+      complete: walk.completed && entries.length < maxVideos,
+      ...(message === undefined ? {} : { error: message }),
     });
   }
 

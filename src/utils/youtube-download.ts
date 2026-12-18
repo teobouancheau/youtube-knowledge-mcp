@@ -7,6 +7,7 @@ import { resolveOutputDir } from './validate.js';
 import { log } from './context.js';
 import { dataDir } from './paths.js';
 import { extractVideoId, watchUrl } from './youtube-url.js';
+import { cachedYtDlpEnv } from './ytdlp-env.js';
 
 /** Format listing and whole-video downloads. */
 
@@ -91,8 +92,10 @@ export async function downloadVideo(
   // Ensure download directory exists
   await mkdir(targetDir, { recursive: true });
 
-  // Download with specified format
-  const outputTemplate = join(targetDir, '%(title)s.%(ext)s');
+  // The id in the template keeps two same-titled videos from overwriting each
+  // other's file.
+  const outputTemplate = join(targetDir, '%(title)s [%(id)s].%(ext)s');
+  const fragments = cachedYtDlpEnv().concurrentFragments ?? 4;
 
   // A quality preset always wins over formatId; that is what the tool schema
   // promises, and the two are resolved in exactly one place.
@@ -106,6 +109,14 @@ export async function downloadVideo(
     selector,
     '-S',
     'vcodec:h264,acodec:m4a',
+    '--concurrent-fragments',
+    String(fragments),
+    '--retries',
+    '10',
+    '--fragment-retries',
+    '10',
+    '--file-access-retries',
+    '3',
     '-o',
     outputTemplate,
     '--no-playlist',

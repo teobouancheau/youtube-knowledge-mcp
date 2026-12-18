@@ -21,6 +21,7 @@ vi.mock('fs/promises', () => {
   const writeFile = vi.fn((_path: string, _data: unknown): Promise<void> => Promise.resolve());
   return {
     mkdir: vi.fn().mockResolvedValue(undefined),
+    mkdtemp: vi.fn(() => Promise.resolve('/tmp/yk-transcript-fetch')),
     readFile: vi.fn(),
     writeFile,
     unlink: vi.fn().mockResolvedValue(undefined),
@@ -169,10 +170,7 @@ describe('YouTube Utils', () => {
 
       expect(execa).toHaveBeenCalledWith(
         'yt-dlp',
-        expect.arrayContaining([
-          '--ignore-no-formats-error',
-          expect.stringContaining('availability,live_status})j'),
-        ]),
+        expect.arrayContaining(['-j', '--skip-download', '--ignore-no-formats-error']),
         expect.anything()
       );
     });
@@ -1223,8 +1221,9 @@ and welcome
 
   it('still returns the transcript when the temporary subtitle file cannot be removed', async () => {
     await withSubtitleFile('.en.vtt');
-    const { unlink } = await import('fs/promises');
+    const { unlink, rm } = await import('fs/promises');
     vi.mocked(unlink).mockRejectedValueOnce(new Error('EPERM'));
+    vi.mocked(rm).mockRejectedValueOnce(new Error('EPERM'));
 
     const { getTranscript } = await import('../../src/utils/youtube.js');
 
@@ -1378,9 +1377,10 @@ and welcome
 
 describe('hasCachedTranscript', () => {
   it('reports whether anything is cached for the video, in any language', async () => {
-    const { existsSync, readdirSync } = await import('fs');
-    vi.mocked(existsSync).mockReturnValue(true);
-    vi.mocked(readdirSync).mockReturnValue(['dQw4w9WgXcQ.fr.json'] as never);
+    const { existsSync } = await import('fs');
+    vi.mocked(existsSync).mockImplementation((path) =>
+      String(path).endsWith('dQw4w9WgXcQ.present')
+    );
 
     const { hasCachedTranscript } = await import('../../src/utils/youtube.js');
 

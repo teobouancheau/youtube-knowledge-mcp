@@ -120,10 +120,11 @@ export interface PacerDecision {
 export function onFailure(
   code: YouTubeErrorCode,
   attempt: number,
-  now = Date.now()
+  now = Date.now(),
+  options: { strike?: boolean } = {}
 ): PacerDecision {
   const policy = policyFor(code);
-  const throttled = policy.cooldown !== 'none';
+  const throttled = policy.cooldown !== 'none' && options.strike !== false;
 
   if (throttled) {
     state.strikes += 1;

@@ -38,6 +38,8 @@ export interface YtDlpEnv {
   proxy: boolean;
   /** Seconds yt-dlp sleeps between its own requests, when configured. */
   sleepRequestsSeconds?: number;
+  /** Parallel DASH fragments per transfer, when configured. */
+  concurrentFragments?: number;
 }
 
 function readCookiesFile(env: NodeJS.ProcessEnv): string | undefined {
@@ -98,6 +100,17 @@ function readSleep(env: NodeJS.ProcessEnv): number | undefined {
   return seconds;
 }
 
+function readConcurrentFragments(env: NodeJS.ProcessEnv): number | undefined {
+  const raw = envString('YOUTUBE_MCP_CONCURRENT_FRAGMENTS', env);
+  if (raw === undefined) return undefined;
+
+  const fragments = Number(raw);
+  if (!Number.isInteger(fragments) || fragments < 1 || fragments > 32) {
+    throw new Error('YOUTUBE_MCP_CONCURRENT_FRAGMENTS must be an integer between 1 and 32.');
+  }
+  return fragments;
+}
+
 /**
  * Validate the session settings and turn them into yt-dlp flags.
  *
@@ -110,6 +123,7 @@ export function readYtDlpEnv(env: NodeJS.ProcessEnv = process.env): YtDlpEnv {
   const browser = envEnum('YOUTUBE_MCP_COOKIES_FROM_BROWSER', COOKIE_BROWSERS, env);
   const proxy = readProxy(env);
   const sleep = readSleep(env);
+  const concurrentFragments = readConcurrentFragments(env);
 
   if (cookiesFile !== undefined && browser !== undefined) {
     throw new Error(
@@ -129,6 +143,7 @@ export function readYtDlpEnv(env: NodeJS.ProcessEnv = process.env): YtDlpEnv {
     ...(browser === undefined ? {} : { browser }),
     proxy: proxy !== undefined,
     ...(sleep === undefined ? {} : { sleepRequestsSeconds: sleep }),
+    ...(concurrentFragments === undefined ? {} : { concurrentFragments }),
   };
 }
 
@@ -142,5 +157,26 @@ export function describeYtDlpEnv(settings: YtDlpEnv): string {
   if (settings.sleepRequestsSeconds !== undefined) {
     parts.push(`sleep between requests: ${settings.sleepRequestsSeconds}s`);
   }
+  if (settings.concurrentFragments !== undefined) {
+    parts.push(`concurrent fragments: ${settings.concurrentFragments}`);
+  }
   return parts.join(' · ');
+}
+
+let cached: YtDlpEnv | undefined;
+
+/**
+ * The validated process settings, read once.
+ *
+ * `readYtDlpEnv` stats the cookies file; doing that on every spawn attempts to
+ * turn a boot check into a per-request syscall and a plain Error mid-call.
+ */
+export function cachedYtDlpEnv(): YtDlpEnv {
+  cached ??= readYtDlpEnv();
+  return cached;
+}
+
+/** Test seam: lets a test change the environment between cases. */
+export function resetYtDlpEnvCache(): void {
+  cached = undefined;
 }

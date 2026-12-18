@@ -1,7 +1,6 @@
 import { formatYouTubeDate } from './format.js';
-import { classifyPlayability } from './errors.js';
 import { TIMEOUTS, parseYtDlpJson, runYtDlp } from './ytdlp.js';
-import { commentsRowSchema, videoInfoRowSchema } from './youtube-schemas.js';
+import { commentsRowSchema } from './youtube-schemas.js';
 import { extractVideoId, formatDuration, watchUrl } from './youtube-url.js';
 import { toThreads, type ThreadedComments } from './comment-threads.js';
 import { readVideoStats } from './video-stats-cache.js';
@@ -39,60 +38,25 @@ export interface VideoComment {
   isPinned: boolean;
 }
 
-const VIDEO_INFO_TEMPLATE =
-  '%(.{id,title,channel,duration,upload_date,description,tags,thumbnail,view_count,like_count,comment_count,availability,live_status})j';
-
 export async function getVideoInfo(urlOrId: string): Promise<VideoInfo> {
   const videoId = extractVideoId(urlOrId);
-  const url = watchUrl(videoId);
-
-  const stdout = await runYtDlp(
-    [
-      '--skip-download',
-      // Without this, a video YouTube refuses to serve aborts extraction and the
-      // only thing left to read is YouTube's localised refusal text. With it,
-      // yt-dlp downgrades that abort to a warning and still fills in the
-      // structured fields, so the reason can be read from `availability` and
-      // `live_status` instead of guessed at from prose.
-      '--ignore-no-formats-error',
-      // One JSON object with exactly these fields, rather than a delimited row:
-      // yt-dlp writes `null` for what it does not know, the parser checks each
-      // field's type, and a description containing the delimiter cannot shift
-      // every field after it.
-      '--print',
-      VIDEO_INFO_TEMPLATE,
-    ],
-    { label: 'get_video_info', target: url }
-  );
-
-  const row = parseYtDlpJson(stdout, videoInfoRowSchema, 'video metadata');
-
-  // Refusals reach us as a populated row rather than a failure, so this is the
-  // point at which one becomes a typed error.
-  const refusal = classifyPlayability({
-    availability: row.availability ?? undefined,
-    liveStatus: row.live_status ?? undefined,
-  });
-  if (refusal) throw refusal;
-
-  const duration = row.duration ?? 0;
+  // The same cached full read that serves details, chapters and captions.
+  const { stats } = await readVideoStats(urlOrId, { tolerateRefusal: true });
 
   return {
-    id: row.id ?? videoId,
-    title: row.title ?? '',
-    channel: row.channel ?? '',
-    duration,
-    durationFormatted: formatDuration(duration),
-    uploadDate: formatYouTubeDate(row.upload_date ?? ''),
-    description: row.description ?? '',
-    tags: Array.isArray(row.tags)
-      ? row.tags.filter((tag): tag is string => typeof tag === 'string')
-      : [],
-    url,
-    thumbnailUrl: row.thumbnail ?? '',
-    viewCount: row.view_count ?? 0,
-    likeCount: row.like_count ?? 0,
-    commentCount: row.comment_count ?? 0,
+    id: stats.id === '' ? videoId : stats.id,
+    title: stats.title === 'Unknown' ? '' : stats.title,
+    channel: stats.channel === 'Unknown' ? '' : stats.channel,
+    duration: stats.durationSeconds,
+    durationFormatted: formatDuration(Math.floor(stats.durationSeconds)),
+    uploadDate: stats.uploadDate === '' ? '' : formatYouTubeDate(stats.uploadDate),
+    description: stats.description,
+    tags: stats.tags,
+    url: watchUrl(videoId),
+    thumbnailUrl: stats.thumbnailUrl ?? '',
+    viewCount: stats.viewCount ?? 0,
+    likeCount: stats.likeCount ?? 0,
+    commentCount: stats.commentCount ?? 0,
   };
 }
 
@@ -153,7 +117,13 @@ export interface CommentsResult extends ThreadedComments {
 
 export async function getComments(
   urlOrId: string,
-  options: { limit?: number; sort?: 'top' | 'new'; maxRepliesPerThread?: number } = {}
+  options: {
+    limit?: number;
+    sort?: 'top' | 'new';
+    maxRepliesPerThread?: number;
+    /** Retry transient failures. Off for long harvests that must not double the wait. */
+    retry?: boolean;
+  } = {}
 ): Promise<CommentsResult> {
   const limit = options.limit ?? 20;
   const sort = options.sort ?? 'top';
@@ -172,7 +142,12 @@ export async function getComments(
       // and a deeper cap would spend requests on nothing.
       youtubeCommentArgs({ limit, sort, maxRepliesPerThread: options.maxRepliesPerThread ?? 100 }),
     ],
-    { label: 'get_comments', timeoutMs: TIMEOUTS.comments, target: url }
+    {
+      label: 'get_comments',
+      timeoutMs: commentsTimeoutMs(limit),
+      retry: options.retry ?? true,
+      target: url,
+    }
   );
 
   const data = parseYtDlpJson(stdout, commentsRowSchema, 'video comments');
@@ -186,6 +161,11 @@ export async function getComments(
       (data.comment_count === null || data.comment_count === undefined),
     extractedTotal: rows.length,
   };
+}
+
+/** The time budget for a comment read scales with the cap that was asked for. */
+export function commentsTimeoutMs(limit: number): number {
+  return TIMEOUTS.comments + Math.ceil(Math.max(0, limit - 100) / 1000) * 60_000;
 }
 
 function youtubeCommentArgs(options: {

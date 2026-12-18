@@ -89,7 +89,7 @@ export const downloadVideoSchema = {
     .string()
     .optional()
     .describe(
-      'Specific format code from list_formats (e.g., "22", "137+140" for combined). Overrides quality when provided.'
+      'Specific format code from list_formats (e.g., "22", "137+140" for combined). Used when quality is omitted; when both are given, quality wins.'
     ),
   outputDir: z
     .string()

@@ -7,6 +7,39 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+An optional Obscura stealth session: when a `-stealth` Obscura build is on `PATH` and
+`YOUTUBE_MCP_OBSCURA` is `auto`, a `BOT_CHECK` refreshes a YouTube-only cookie jar through a
+loopback CDP session and retries yt-dlp once. Explicit user cookies win; check_health reports
+Obscura status and whether a session is cached.
+
+`YOUTUBE_MCP_CONCURRENT_FRAGMENTS` (default 4) tunes parallel DASH fragments for
+`download_video`, which also now writes the video id into the filename and sets explicit
+transfer retry budgets.
+
+CI now runs gitleaks over history and the working tree in a `Secret scan` job, installs the
+pinned binary through a reusable composite action, and checks owner commit identity in a
+`Commit identity` job.
+
+### Changed
+
+`get_video_info`, details, chapters, captions and clip/frame lookups share one cached
+video-stats read and one in-flight request; resolved stream URLs are cached; batch tools,
+harvest tabs and thumbnail tabs fan out under the shared concurrency limit; the catalogue
+harvest streams yt-dlp output as NDJSON instead of buffering it.
+
+Comment reads scale their timeout with the requested cap and long harvests skip automatic
+retries. Transcript fetches use a per-call temporary directory and a marker file for O(1)
+cache checks. The store opens through one shared promise and quarantine also moves SQLite
+sidecar files.
+
+### Fixed
+
+Retry attempts follow the pacer policy (`RATE_LIMITED` gets five), and strikes count once per
+failed call. Streaming yt-dlp runs through the limiter, pacer and cancellation path. Frame
+extraction goes through the shared ffmpeg runner. Pruning removes harvest events.
+
 ## [3.0.2] - 2026-10-14
 
 ### Changed

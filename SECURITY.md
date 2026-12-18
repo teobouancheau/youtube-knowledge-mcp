@@ -26,6 +26,7 @@ are in scope:
 - Bypassing bearer authentication when `MCP_AUTH_TOKEN` is set
 - Leaking local paths, tokens or command lines through tool output
 - Leaking a cookies file's path or contents, or a proxy URL, through output or logs
+- Leaking the optional Obscura cookie jar, or its path or contents, through output or logs
 - Fetching an image from a host outside YouTube's image hosts, or following a redirect to one
 
 ## Deployment notes
@@ -46,6 +47,12 @@ says that is intended. When you expose it:
 Every yt-dlp invocation places the target after a literal `--`, and every
 caller-supplied URL must resolve to a YouTube host before yt-dlp is spawned, so
 the server cannot be pointed at internal addresses.
+
+When the optional Obscura session is enabled, its browser runs on a loopback CDP
+port and only the cookies scoped to YouTube domains are written to the private
+jar under `~/.youtube-knowledge/session/` (mode `0600`); cookie values are never
+logged, returned in tool output, or sent to any host other than YouTube's own
+through yt-dlp.
 
 Local-only tools — the knowledge library, downloads and clip extraction — are
 never registered on the HTTP transport, so a remote deployment cannot reach the

@@ -10,6 +10,7 @@ vi.mock('fs/promises', () => {
   return {
     mkdir: vi.fn().mockResolvedValue(undefined),
     readFile: vi.fn(),
+    stat: vi.fn().mockResolvedValue({ mtimeMs: 1, size: 1 }),
     writeFile,
     rename: vi.fn().mockResolvedValue(undefined),
     rm: vi.fn().mockResolvedValue(undefined),

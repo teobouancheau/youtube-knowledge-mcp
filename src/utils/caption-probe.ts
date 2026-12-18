@@ -1,6 +1,5 @@
 import { YouTubeError } from './errors.js';
-import { parseYtDlpJson, runYtDlp } from './ytdlp.js';
-import { captionTracksSchema } from './youtube-schemas.js';
+import { readVideoStats } from './video-stats-cache.js';
 
 /**
  * Ask yt-dlp which caption tracks the video actually has, so the error can name
@@ -10,16 +9,8 @@ export async function noCaptionsError(url: string, requested: string): Promise<Y
   let available: string[] = [];
 
   try {
-    const stdout = await runYtDlp(['-j', '--skip-download'], {
-      label: 'get_transcript (caption probe)',
-      target: url,
-    });
-    const data = parseYtDlpJson(stdout, captionTracksSchema, 'caption tracks');
-
-    available = [
-      ...Object.keys(data.subtitles ?? {}),
-      ...Object.keys(data.automatic_captions ?? {}),
-    ]
+    const { stats } = await readVideoStats(url);
+    available = [...stats.captions.manual, ...stats.captions.automatic]
       .filter((code) => !code.endsWith('-orig'))
       .filter((code, index, all) => all.indexOf(code) === index)
       .sort();

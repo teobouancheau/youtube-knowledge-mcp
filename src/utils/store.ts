@@ -1,10 +1,12 @@
 import type { DatabaseSync } from 'node:sqlite';
+import { existsSync } from 'node:fs';
 import { chmod, rename } from 'node:fs/promises';
 import { YouTubeError } from './errors.js';
 import { ensurePrivateDir } from './paths.js';
 import { corruptStorePath, storeDatabasePath, storeDir } from './store-paths.js';
 import { STORE_PRAGMAS, STORE_SCHEMA, STORE_VERSION } from './store-schema.js';
 import { runStoreMigrations } from './store-migrations.js';
+import { singleFlight } from './single-flight.js';
 
 /**
  * The one connection to the harvested store.
@@ -30,6 +32,12 @@ const PRIVATE_FILE_MODE = 0o600;
 
 let db: DatabaseSync | undefined;
 let warningFilterInstalled = false;
+
+const openFlight = singleFlight<'store', DatabaseSync>(async () => {
+  const opened = await openDatabase();
+  db = opened;
+  return opened;
+});
 
 /**
  * Silence only Node's own "SQLite is experimental" notice.
@@ -137,13 +145,14 @@ export function writeUserVersion(database: DatabaseSync, version: number): void 
   database.exec(`PRAGMA user_version = ${String(Math.trunc(version))}`);
 }
 
-/** The process-wide store connection, opened on first use. */
+/** The process-wide store connection, opened once even under concurrent callers. */
 export async function getStore(): Promise<DatabaseSync> {
-  db ??= await openDatabase();
-  return db;
+  if (db !== undefined) return db;
+  return openFlight.run('store');
 }
 
 export function closeStore(): void {
+  openFlight.forget();
   db?.close();
   db = undefined;
 }
@@ -158,7 +167,13 @@ export function closeStore(): void {
 export async function quarantineStore(now = Date.now()): Promise<string> {
   closeStore();
   const target = corruptStorePath(now);
-  await rename(storeDatabasePath(), target);
+  const source = storeDatabasePath();
+  await rename(source, target);
+  for (const suffix of ['-wal', '-shm']) {
+    if (existsSync(`${source}${suffix}`)) {
+      await rename(`${source}${suffix}`, `${target}${suffix}`).catch(() => undefined);
+    }
+  }
   return target;
 }
 

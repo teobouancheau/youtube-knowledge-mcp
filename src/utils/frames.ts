@@ -8,7 +8,7 @@ import {
   PREVIEW_STREAM_SELECTOR,
   resolveStreamUrl,
 } from './video-stream.js';
-import { TIMEOUTS } from './ytdlp.js';
+import { concurrencyState, TIMEOUTS } from './ytdlp.js';
 import { getVideoInfo } from './youtube.js';
 
 /**
@@ -97,7 +97,8 @@ export async function captureFrames(
   const timestamps = planTimestamps(request, info.duration, maxFrames);
 
   const mediaUrl = await resolveStreamUrl(info.id, PREVIEW_STREAM_SELECTOR, label);
-  const frames = await inBatches(timestamps, CAPTURE_CONCURRENCY, (timestamp) =>
+  const widthLimit = Math.max(1, Math.min(CAPTURE_CONCURRENCY, concurrencyState().limit));
+  const frames = await inBatches(timestamps, widthLimit, (timestamp) =>
     captureOne(mediaUrl, timestamp, width)
   );
 

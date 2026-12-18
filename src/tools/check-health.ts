@@ -6,6 +6,8 @@ import { probeWhisper, type WhisperStatus } from '../utils/whisper.js';
 import { pacerState } from '../utils/ytdlp-pacer.js';
 import { concurrencyState } from '../utils/ytdlp.js';
 import { describeYtDlpEnv, readYtDlpEnv } from '../utils/ytdlp-env.js';
+import { probeObscura } from '../utils/obscura-probe.js';
+import { hasObscuraSession } from '../utils/obscura-session.js';
 import { toolResult } from '../utils/format.js';
 import { z } from 'zod';
 import { binaryStatusSchema } from '../schemas.js';
@@ -71,6 +73,12 @@ export const checkHealthOutputSchema = {
       'The harvested store. A missing store does not fail `ok` — a fresh install has none. ' +
         'A failed integrity check, or a version this build does not understand, does.'
     ),
+  obscura: z.object({
+    configured: z.enum(['auto', 'off']),
+    installed: z.boolean(),
+    version: z.string().optional(),
+    sessionCached: z.boolean().describe('Whether a fresh Obscura YouTube cookie jar is on disk'),
+  }),
 };
 
 /**
@@ -91,15 +99,17 @@ function describeWhisper(status: WhisperStatus): string {
 }
 
 export async function checkHealthHandler(): Promise<CallToolResult> {
-  const [report, capabilities, store, whisper] = await Promise.all([
+  const [report, capabilities, store, whisper, obscura] = await Promise.all([
     runPreflight({ force: true }),
     runSessionPreflight(),
     readStoreHealth(),
     probeWhisper(),
+    probeObscura(),
   ]);
   const { active, queued, limit, ceiling } = concurrencyState();
   const pacer = pacerState();
   const session = readYtDlpEnv();
+  const sessionCached = hasObscuraSession();
 
   const available = (entries: { name: string; available: boolean }[]): string[] =>
     entries.filter((entry) => entry.available).map((entry) => entry.name);
@@ -117,6 +127,13 @@ export async function checkHealthHandler(): Promise<CallToolResult> {
           ? ` — cooling down for ${String(Math.ceil(pacer.cooldownMs / 1000))}s`
           : ''),
     describeYtDlpEnv(session),
+    `Obscura: ${
+      obscura.configured === 'off'
+        ? 'disabled (YOUTUBE_MCP_OBSCURA=off)'
+        : obscura.installed
+          ? `${obscura.version ?? 'installed'}${sessionCached ? ', YouTube session cached' : ' (no session cached yet)'}`
+          : 'not installed (optional stealth session)'
+    }`,
     `PO token providers: ${potProviders.length > 0 ? potProviders.join(', ') : 'none'}`,
     `Impersonate targets: ${
       capabilities.impersonateTargets.length > 0
@@ -148,6 +165,12 @@ export async function checkHealthHandler(): Promise<CallToolResult> {
     },
     cookies: session.cookies,
     proxy: session.proxy,
+    obscura: {
+      configured: obscura.configured,
+      installed: obscura.installed,
+      ...(obscura.version === undefined ? {} : { version: obscura.version }),
+      sessionCached,
+    },
     session: {
       potProviders,
       jsRuntimes,

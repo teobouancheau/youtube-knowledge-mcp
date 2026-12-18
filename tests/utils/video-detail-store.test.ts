@@ -130,6 +130,18 @@ describe('saveVideoDetail', () => {
     expect(stored(store, 'v1')).toMatchObject({ view_count: 7, duration_s: 99, detail_at: 1 });
   });
 
+  it('keeps a minimal record when even the trimmed record is too large', async () => {
+    const store = await seed();
+
+    saveVideoDetail(store, { ...ROW, title: 'x'.repeat(MAX_DETAIL_JSON_BYTES + 100) }, 1);
+
+    expect(JSON.parse(String(stored(store, 'v1').detail_json))).toEqual({
+      id: 'v1',
+      title: 'x'.repeat(200),
+      detail_truncated: true,
+    });
+  });
+
   it('stores no heatmap for a video that has none', async () => {
     const store = await seed();
 

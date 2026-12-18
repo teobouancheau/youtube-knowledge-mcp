@@ -38,6 +38,11 @@ export function asrPath(videoId: string, language: string): string {
   return join(TRANSCRIPT_DIR, `${videoId}.${language}.asr.json`);
 }
 
+/** Marker written beside a video's transcript so "is anything cached" is one stat. */
+export function transcriptMarkerPath(videoId: string): string {
+  return join(TRANSCRIPT_DIR, `${videoId}.present`);
+}
+
 /**
  * A transcript read back from `path`, or undefined when there is nothing usable.
  *
@@ -76,4 +81,5 @@ export async function readTranscriptFile(
 
 export async function writeTranscriptFile(path: string, entry: CachedTranscript): Promise<void> {
   await writeJsonAtomic(path, entry, { pretty: false });
+  await writeJsonAtomic(transcriptMarkerPath(entry.videoId), { cached: true }, { pretty: false });
 }

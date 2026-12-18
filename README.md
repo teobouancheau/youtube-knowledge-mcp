@@ -492,6 +492,26 @@ All optional.
 | `YOUTUBE_MCP_COOKIES_FILE`         | unset       | A Netscape-format cookies file inside your home directory, as an alternative to a browser                                                                    |
 | `YOUTUBE_MCP_PROXY`                | unset       | An `http`, `https`, `socks4` or `socks5` proxy URL for yt-dlp                                                                                                |
 | `YOUTUBE_MCP_SLEEP_REQUESTS_S`     | unset       | Seconds yt-dlp sleeps between its own requests, to stay under YouTube's limits                                                                               |
+| `YOUTUBE_MCP_CONCURRENT_FRAGMENTS` | `4`         | Parallel DASH fragments per `download_video` transfer (1–32)                                                                                                 |
+| `YOUTUBE_MCP_OBSCURA`              | `auto`      | Optional Obscura stealth session on a bot check: `auto` or `off`                                                                                             |
+| `YOUTUBE_MCP_OBSCURA_PATH`         | unset       | Explicit path to the Obscura binary when it is not named `obscura` on `PATH`                                                                                 |
+
+### Obscura stealth session (optional)
+
+[Obscura](https://github.com/h4ckf0r0day/obscura) is a headless browser with a stealth
+transport. When it is installed — use a `-stealth` release archive, the standard archive
+does not include the stealth transport — and `YOUTUBE_MCP_OBSCURA` is `auto` (the default),
+a `BOT_CHECK` or sign-in failure makes the server open `https://www.youtube.com/` through
+`obscura serve --stealth`, take only the cookies scoped to YouTube domains, write them to a
+private cookie jar under `~/.youtube-knowledge/session/`, and retry yt-dlp once with that
+jar. yt-dlp still does all extraction and downloading; Obscura only supplies the session.
+
+The browser runs on a loopback CDP port and is stopped when the refresh ends. Its proxy
+follows `YOUTUBE_MCP_PROXY` (HTTP and SOCKS5 only). Explicit `YOUTUBE_MCP_COOKIES_FILE` or
+`YOUTUBE_MCP_COOKIES_FROM_BROWSER` always take precedence over the Obscura jar. Nothing is
+hardcoded to bypass YouTube's checks: if the refreshed session still fails, the server stops
+and reports the failure rather than retrying in a loop. `check_health` reports whether
+Obscura is installed and whether a session is cached.
 
 ### Signed-in content
 
