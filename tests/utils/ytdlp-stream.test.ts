@@ -30,11 +30,12 @@ import { concurrencyState } from '../../src/utils/ytdlp.js';
 const mockedExeca = vi.mocked(execa);
 
 /** A child whose stdout yields `lines`, then settles as `outcome` says. */
-function child(lines: string[], outcome: 'ok' | 'fail' = 'ok'): unknown {
+function child(lines: string[], outcome: 'ok' | 'fail' = 'ok', errors: string[] = []): unknown {
   const stdout = Readable.from(lines.map((line) => `${line}\n`));
+  const stderr = Readable.from(errors.map((line) => `${line}\n`));
   const settled =
     outcome === 'ok' ? Promise.resolve({ stdout: '' }) : Promise.reject(new Error('walk died'));
-  return Object.assign(settled, { stdout });
+  return Object.assign(settled, { stdout, stderr });
 }
 
 function failWith(stderr: string): ReturnType<typeof Object.assign> {
@@ -45,7 +46,7 @@ function failWith(stderr: string): ReturnType<typeof Object.assign> {
     timedOut: false,
   });
   const settled = Promise.reject(error);
-  return Object.assign(settled, { stdout: Readable.from([]) });
+  return Object.assign(settled, { stdout: Readable.from([]), stderr: Readable.from([]) });
 }
 
 beforeEach(() => {
@@ -82,6 +83,20 @@ describe('runYtDlpLines', () => {
     expect(seen).toEqual(['a', 'b']);
     expect(result).toMatchObject({ lines: 2, completed: false });
     expect(result.error?.code).toBe('YTDLP_FAILED');
+  });
+
+  it('classifies a failed walk from its stderr stream', async () => {
+    mockedExeca.mockReturnValue(
+      child([], 'fail', ['ERROR: This channel does not have a releases tab']) as never
+    );
+
+    const result = await runYtDlpLines([], {
+      target: 'https://youtube.com/@x',
+      onLine: () => undefined,
+    });
+
+    expect(result.completed).toBe(false);
+    expect(result.error?.code).toBe('NOT_FOUND');
   });
 
   it('skips blank lines rather than counting them as entries', async () => {

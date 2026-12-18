@@ -7,6 +7,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [3.1.1] - 2026-12-19
+
+### Fixed
+
+Streaming yt-dlp runs keep a bounded copy of stderr and classify failures from it,
+so an absent channel tab is still recognized as `NOT_FOUND` (and bot/rate-limit
+errors keep their typed codes) instead of a generic failure.
+
 ## [3.1.0] - 2026-12-18
 
 ### Added
