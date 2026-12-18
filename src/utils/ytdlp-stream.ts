@@ -4,7 +4,7 @@ import { currentContext } from './context.js';
 import { sleep } from './sleep.js';
 import { acquireSlot, releaseSlot } from './ytdlp-limiter.js';
 import { onFailure, onSuccess, policyFor } from './ytdlp-pacer.js';
-import { YouTubeError } from './errors.js';
+import { YouTubeError, classifyYtDlpFailure } from './errors.js';
 import { buildYtDlpArgv, translateExecaFailure, waitBeforeAttempt } from './ytdlp.js';
 import { refreshObscuraSession } from './obscura-session.js';
 
@@ -29,6 +29,8 @@ export interface StreamOptions {
   /** Retry transient failures before any line was delivered. */
   retry?: boolean;
 }
+
+const MAX_STDERR_CHARS = 64_000;
 
 export interface StreamResult {
   lines: number;
@@ -62,6 +64,7 @@ export async function runYtDlpLines(args: string[], options: StreamOptions): Pro
     await waitBeforeAttempt(attempt, label, signal);
     const linesBefore = lines;
     let retryDelayMs: number | undefined;
+    let stderr = '';
 
     await acquireSlot(signal);
     try {
@@ -70,6 +73,15 @@ export async function runYtDlpLines(args: string[], options: StreamOptions): Pro
         cancelSignal: signal,
         buffer: false,
         stdout: 'pipe',
+        stderr: 'pipe',
+      });
+
+      // With `buffer: false` the stderr text is not on the rejected error, so
+      // keep a bounded copy to classify the failure the way buffered runs do.
+      child.stderr.on('data', (chunk: unknown) => {
+        if (stderr.length < MAX_STDERR_CHARS) {
+          stderr += Buffer.isBuffer(chunk) ? chunk.toString('utf8') : String(chunk);
+        }
       });
 
       // `stdout: 'pipe'` with `buffer: false` guarantees a stream here, so there
@@ -85,7 +97,10 @@ export async function runYtDlpLines(args: string[], options: StreamOptions): Pro
       onSuccess();
       return { lines, completed: true };
     } catch (error) {
-      const failure = translateExecaFailure(error, timeoutMs);
+      let failure = translateExecaFailure(error, timeoutMs);
+      if (failure.code === 'YTDLP_FAILED' && stderr !== '') {
+        failure = classifyYtDlpFailure(stderr, error);
+      }
       if (failure.code === 'BOT_CHECK' && retry && !refreshedSession && lines === linesBefore) {
         const refreshed = await refreshObscuraSession();
         if (refreshed) {
