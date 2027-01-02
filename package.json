@@ -77,7 +77,7 @@
     "@types/node": "^22.20.8",
     "@types/webvtt-parser": "^2.2.0",
     "@vitest/coverage-v8": "^4.1.10",
-    "@vitest/eslint-plugin": "1.6.27",
+    "@vitest/eslint-plugin": "1.6.29",
     "eslint": "^10.17.0",
     "eslint-config-prettier": "^10.2.0",
     "globals": "^17.15.0",
